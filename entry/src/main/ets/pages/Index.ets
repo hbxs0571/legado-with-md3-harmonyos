@@ -424,6 +424,38 @@ import { REFRESH_BOOK_CONTENT, REFRESH_BOOK_INFO, REFRESH_BOOK_TOC, READ_ALOUD_D
   TTS_PROGRESS, UP_ALL_BOOK_TOC, UPDATE_READ_ACTION_BAR, UP_SEEK_BAR, NOTIFY_MAIN } from '../constant/EventBus';
 import { ReadAloudSessionStore } from '../readaloud/ReadAloudSessionStore';
 import { Strings } from '../lib/Strings';
+import {
+  ReadAloudPlayerViewModel,
+  ReadAloudPlayerSourceState,
+  ReadAloudChapterSourceState,
+  ReadAloudPlayerHandlers,
+} from '../viewmodel/ReadAloudPlayerViewModel';
+import {
+  ReadAloudPlayerUiState,
+  ReadAloudPlayerEffect,
+  ReadAloudTextLineUi,
+  ReadAloudPlayerIntent,
+  emptyReadAloudPlayerUiState,
+  readAloudPlayerIntentRefresh,
+  readAloudPlayerIntentTogglePause,
+  readAloudPlayerIntentStopReadAloud,
+  readAloudPlayerIntentPreviousParagraph,
+  readAloudPlayerIntentNextParagraph,
+  readAloudPlayerIntentPreviousChapter,
+  readAloudPlayerIntentNextChapter,
+  readAloudPlayerIntentSwitchToClassic,
+  readAloudPlayerIntentCycleBgMode,
+  readAloudPlayerIntentSelectChapter,
+  readAloudPlayerIntentSetBgMode,
+  readAloudPlayerIntentSetSpeed,
+  readAloudPlayerIntentSetTimer,
+  readAloudPlayerIntentSetTimerMode,
+  readAloudPlayerIntentSetTimerChapters,
+  readAloudPlayerIntentSetFinishCurrentChapterAfterTimer,
+  readAloudPlayerIntentSeekTo,
+  readAloudPlayerIntentSelectVoice,
+} from '../domain/contract/ReadAloudPlayerContract';
+import { ReadAloudTimerMode } from '../domain/model/settings/ReadAloudSettings';
 
 const EMPTY_BOOK: Book = {
   id: '',
@@ -1476,6 +1508,14 @@ struct Index {
   @State playerBgMode: number = 1;
   @State aloudVoiceName: string = '聆小珊';
   private currentVoicePerson: number = 13;
+  /**
+   * 听书播放页状态容器（上游 `ReadAloudPlayerViewModel`）。
+   * 承接 20 支 intent 分派与 22 字段 uiState 投影；引擎的原始状态由下方 sourceProvider 读，
+   * 播放器动作经 handlers 复用本页已验证的 SystemTtsPlayer 操作，不重复实现引擎逻辑。
+   */
+  private readAloudPlayerViewModel: ReadAloudPlayerViewModel | undefined = undefined;
+  /** VM 投影写回这里，驱动 ReadAloudPlayerPage 的各 @Prop（对齐上游 uiState collect）。 */
+  @State playerUiState: ReadAloudPlayerUiState = emptyReadAloudPlayerUiState();
   /** 批5：定时到点定时器；章节档的已读章节计数。 */
   private readAloudTimerId: number = -1;
   /**
@@ -1525,6 +1565,10 @@ struct Index {
   private notifyMainUnsubscribe: EventUnsubscribe | undefined = undefined;
 
   aboutToAppear(): void {
+    // 听书播放页状态容器：上游 `koinViewModel<ReadAloudPlayerViewModel>()`，本地建一次并绑定
+    // 状态回写（playerUiState 驱动页面 @Prop）与一次性副作用（返回经典界面）。
+    // 引擎状态由下方 sourceProvider 读本页 @State 与 SystemTtsPlayer，Coordinator 层仍留在本页。
+    this.ensureReadAloudPlayerViewModel();
     // 向导页的状态容器：上游 `OnboardingRouteScreen.kt:18` 用 `koinViewModel()` 取，
     // 本地在宿主建一次并绑定两个 sink —— 状态回写走 `onboardingUiState`，
     // 一次性动作（跳转/选目录/选文件/切日夜/toast）走 `onOnboardingEffect`。
@@ -1971,6 +2015,12 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    // 听书播放页容器随宿主页销毁：断开 sink（上游随 viewModelScope 一起取消）。
+    const playerModel = this.readAloudPlayerViewModel;
+    if (playerModel !== undefined) {
+      playerModel.dispose();
+      this.readAloudPlayerViewModel = undefined;
+    }
     // 向导容器随宿主页销毁：解绑 sink 并让在途任务失效（上游靠 viewModelScope 自动回收）。
     const onboardingModel = this.onboardingViewModel;
     if (onboardingModel !== undefined) {
@@ -14720,6 +14770,8 @@ private canWriteInto(dir: string): boolean {
           ReadAloudBackgroundTask.end();
           this.readAloudActive = false;
         }
+        // 上游 combine 的状态流因引擎三态变化重算 uiState；本地 @State 改完手动 refresh。
+        this.readAloudPlayerViewModel?.refresh();
       };
       // 章末：对齐上游 `TTSReadAloudService.kt:725` / `:738`
       // `if (naturalCompletion) completeCurrentChapter() else nextChapter()`。
@@ -14733,12 +14785,14 @@ private canWriteInto(dir: string): boolean {
       this.readAloudPlayer.onUnitAdvance = (index: number): void => {
         console.info(`[ReadAloud] unit advance index=${index}`);
         this.aloudUnitIndex = index;
+        this.readAloudPlayerViewModel?.refresh();
       };
       // 听书页当前句/下一句/正文列表：复用与高亮段同源的 onTextChange。
       this.readAloudPlayer.onTextChange = (current: string, next: string, index: number): void => {
         this.aloudCurrentText = current;
         this.aloudNextText = next;
         this.aloudUnitIndex = index;
+        this.readAloudPlayerViewModel?.refresh();
       };
       // :111 划词朗读：带起点时定位到覆盖该位置的单元；否则从头念。
       let startIndex = 0;
@@ -15147,6 +15201,10 @@ private canWriteInto(dir: string): boolean {
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
     this.scheduleAloudTimer();
+    // save 完成后 repository 的同步快照已更新，刷新 VM 投影让播放器 timer props 跟上。
+    // 这里保留直连（不拆成上游 4 支 intent）：本地 Page 用合并回调，一次写全 4 字段，
+    // 避免 4 次并发 gateway.update 各读旧快照互相覆盖。
+    this.readAloudPlayerViewModel?.refresh();
   }
 
   // ---- 听书页（player）回调：全部作用于批3的 SystemTtsPlayer 单例 ----
@@ -15269,6 +15327,149 @@ private canWriteInto(dir: string): boolean {
 
   /** 进度条/正文点选：跳到指定句，当前句则不重复 seek（避免拖动抖动重建引擎）。 */
   /** 听书页目录行：对齐上游 PlayerChapterUi(index, title, isVolume, tocLevel)。 */
+  /**
+   * 建听书播放页容器（上游 `koinViewModel<ReadAloudPlayerViewModel>()` 的本地落点）。
+   *
+   * sourceProvider 只读本页 @State 与 SystemTtsPlayer 的当前值，组成上游 `ReadAloudPlayerSourceState`
+   * 的等价快照；VM 据此投影出 uiState。handlers 复用本页已经过验证的播放器操作，不在容器里
+   * 重复实现引擎逻辑（Coordinator 层按架构判定保留在宿主）。
+   */
+  /** 听书 VM handler：按章内字符位置 seek，换算成覆盖该位置的句序。 */
+  private playerSeekToPosition(position: number, length: number): void {
+    let target = 0;
+    const starts = this.aloudUnitStarts;
+    for (let i = 0; i < starts.length; i++) {
+      const start = starts[i];
+      if (start !== undefined && start > position) { break; }
+      target = i;
+    }
+    void length;
+    this.onPlayerSeek(target);
+  }
+
+  /** 听书 VM handler：清 HTTP TTS 缓存。 */
+  private playerClearTtsCache(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) { HttpTtsPlayer.getInstance().clearCache(context); }
+    return Promise.resolve();
+  }
+
+  /** 听书 VM handler：语速作用到播放实例，并同步本页 @State 供经典面板共用。 */
+  private playerApplySpeed(value: number): Promise<void> {
+    const updated = copyReadAloudSettings(this.readAloudSettings);
+    updated.ttsSpeechRate = coerceReadAloudSpeed(value);
+    this.readAloudSettings = updated;
+    return this.applyPlaybackSpeed(value);
+  }
+
+  /** 听书 VM handler：按 voiceId 选音色（VM intent 无 person 槽，本地补上）。 */
+  private playerSelectVoiceById(voiceId: string): Promise<void> {
+    let person = this.currentVoicePerson;
+    const voices = appContainer().readAloudVoice.getAll();
+    for (const item of voices) {
+      if (item.id === voiceId) { person = this.systemPersonOf(item); break; }
+    }
+    return this.onPlayerSelectVoice(person, voiceId);
+  }
+
+  /** 听书 VM handler：分钟/章节定时器重排（4 字段已由 VM 的 gateway.update 落盘）。 */
+  private playerRescheduleTimer(): Promise<void> {
+    this.scheduleAloudTimer();
+    return Promise.resolve();
+  }
+
+  private ensureReadAloudPlayerViewModel(): ReadAloudPlayerViewModel {
+    if (this.readAloudPlayerViewModel !== undefined) {
+      return this.readAloudPlayerViewModel;
+    }
+    const sourceProvider = (): ReadAloudPlayerSourceState => {
+      const book = this.selectedBook;
+      // 读 repository 的同步投影，而不是 Index 的 @State 副本：VM 的设置写入经
+      // settingsGateway.update 落盘（它内部 load+save 同一个 repository），只有读这里
+      // 才能在 refresh 后拿到新值；页面原有方法写 @State 时也同步 save，这里同样是最新值。
+      const settings = appContainer().readAloudSettings.currentSettings();
+      const chapters: ReadAloudChapterSourceState[] = [];
+      const cached = appContainer().book.cachedChapters(book);
+      for (const chapter of cached) {
+        chapters.push({ index: chapter.index, title: chapter.title,
+          isVolume: chapter.isVolume, tocLevel: chapter.tocLevel });
+      }
+      const textLines = this.aloudTexts.map((text: string, i: number): ReadAloudTextLineUi => {
+        return { text: text, chapterPosition: this.aloudUnitStarts[i] ?? 0 };
+      });
+      const index = this.readAloudPlayer.currentIndex();
+      const position = this.aloudUnitStarts[index] ?? 0;
+      return {
+        // Book 主键本地统一由 bookUrlOf 计算（contentPath ?? androidOriginalPath ?? ''），
+        // 上游字段名 bookUrl 对应本地方法而非 Book 成员。
+        bookUrl: appContainer().book.bookUrlOf(book),
+        bookName: book.title,
+        author: book.author,
+        coverPath: displayCoverOf(book),
+        sourceOrigin: book.origin,
+        chapterIndex: this.selectedBook.chapterIndex ??
+          appContainer().book.cachedChapterTitles(book).indexOf(this.selectedChapter),
+        chapterTitle: this.selectedChapter,
+        chapters: chapters,
+        chapterText: '',
+        textLines: textLines,
+        chapterPosition: position,
+        chapterLength: this.aloudChapterLength,
+        playbackText: this.aloudCurrentText,
+        engineName: '',
+        speakerName: this.aloudVoiceName,
+        isPaused: this.aloudStateNum === ReadAloudState.PAUSED,
+        speed: settings.ttsSpeechRate ?? 5,
+        timerMinutes: settings.ttsTimer ?? 0,
+        timerMode: settings.timerMode ?? 'minute',
+        timerChapters: settings.timerChapters ?? 0,
+        finishCurrentChapterAfterTimer: settings.finishCurrentChapterAfterTimer ?? false,
+        voices: [],
+        readAloudRunning: this.readAloudActive,
+      };
+    };
+    const handlers: ReadAloudPlayerHandlers = {
+      refresh: (): void => { this.readAloudPlayerViewModel?.refresh(); },
+      togglePause: (): void => { this.onAloudPauseToggle(); },
+      stop: (): void => { this.onAloudStop(); },
+      previousParagraph: (): void => { this.onAloudPrevious(); },
+      nextParagraph: (): void => { this.onAloudNext(); },
+      previousChapter: (): void => { void this.turnReadAloudChapter(-1); },
+      nextChapter: (): void => { void this.turnReadAloudChapter(1); },
+      selectChapter: (chapterIndex: number): void => { this.onPlayerSelectChapter(chapterIndex); },
+      seekTo: (chapterPosition: number, chapterLength: number): void => this.playerSeekToPosition(chapterPosition, chapterLength),
+      clearTtsCache: (): Promise<void> => this.playerClearTtsCache(),
+      setSpeed: (value: number): Promise<void> => this.playerApplySpeed(value),
+      setTimer: (minutes: number): Promise<void> => { void minutes; return this.playerRescheduleTimer(); },
+      setTimerMode: (mode: ReadAloudTimerMode): Promise<void> => { void mode; return this.playerRescheduleTimer(); },
+      setTimerChapters: (chapters: number): Promise<void> => { void chapters; return this.playerRescheduleTimer(); },
+      setFinishCurrentChapterAfterTimer: (value: boolean): Promise<void> => { void value; return Promise.resolve(); },
+      selectVoice: (voiceId: string): Promise<void> => this.playerSelectVoiceById(voiceId),
+      setBgMode: (mode: number): Promise<void> => this.onPlayerBgModeChange(mode),
+    };
+    const model = new ReadAloudPlayerViewModel(sourceProvider, handlers,
+      appContainer().readAloudSettingsGateway);
+    model.bindStateSink((state: ReadAloudPlayerUiState): void => {
+      this.playerUiState = state;
+    });
+    model.bindEffectSink((effect: ReadAloudPlayerEffect): void => {
+      if (effect.kind === 'ReturnToClassic') {
+        this.onPlayerSwitchToClassic();
+      }
+    });
+    this.readAloudPlayerViewModel = model;
+    return model;
+  }
+
+  /** 语速写入当前 HTTP 播放实例（设置落盘已由 VM 的 gateway.update 承担）。 */
+  private async applyPlaybackSpeed(rate: number): Promise<void> {
+    if (this.readAloudPlayer.isHttpMode() && this.readAloudActive) {
+      // 与 onAloudRateChange 同一口径：applyRate 收的是档位，内部 playbackRateWithEffect
+      // 自行按 (rate+5)/10 换算真实倍率；这里不能先换算，否则倍率被算两次。
+      HttpTtsPlayer.getInstance().applyRate(coerceReadAloudSpeed(rate));
+    }
+  }
+
   private playerChapterRows(): PlayerChapterRow[] {
     const rows: PlayerChapterRow[] = [];
     const chapters = appContainer().book.cachedChapters(this.selectedBook);
@@ -18710,45 +18911,49 @@ private canWriteInto(dir: string): boolean {
         }) {
           ReadAloudPlayerPage({
           onSheetOpenChange: (open: boolean) => { this.readAloudPlayerSheetOpen = open; },
-          bookName: this.selectedBook.title,
-          author: this.selectedBook.author,
-          chapterTitle: this.selectedChapter,
-          coverUri: displayCoverOf(this.selectedBook) ?? '',
+          // 上游 `ReadAloudPlayerScreen(state, onIntent)`：设置/播放字段由 VM 投影的
+          // playerUiState 驱动，交互走 VM 的 20 支 intent（本地保留几支无法承载 person 等
+          // 本地适配参数的直连回调）。引擎特有字段（unitStarts/voiceGroups/coverUri）本地
+          // 契约没有对应，仍读 @State，由引擎回调驱动刷新。
+          bookName: this.playerUiState.bookName,
+          author: this.playerUiState.author,
+          chapterTitle: this.playerUiState.chapterTitle,
+          coverUri: this.playerUiState.coverPath ?? '',
           isPlaying: this.aloudStateNum === ReadAloudState.PLAYING,
-          unitIndex: this.aloudUnitIndex,
-          unitTotal: this.aloudUnitTotal,
-          currentText: this.aloudCurrentText,
-          nextText: this.aloudNextText,
-          texts: this.aloudTexts,
-          chapters: appContainer().book.cachedChapterTitles(this.selectedBook),
-          chapterRows: this.playerChapterRows(),
-          currentChapterIndex: this.selectedBook.chapterIndex ?? appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
+          unitIndex: this.playerUiState.activeTextLine,
+          unitTotal: this.playerUiState.textLines.length,
+          currentText: this.playerUiState.currentText,
+          nextText: this.playerUiState.nextText,
+          texts: this.playerUiState.textLines.map((line: ReadAloudTextLineUi): string => line.text),
+          chapters: this.playerUiState.chapters.map((row: PlayerChapterRow): string => row.title),
+          chapterRows: this.playerUiState.chapters,
+          currentChapterIndex: this.playerUiState.chapterIndex,
           unitStarts: this.aloudUnitStarts,
           chapterLength: this.aloudChapterLength,
-          speedValue: this.readAloudSettings.ttsSpeechRate,
-          timerMode: this.readAloudSettings.timerMode,
-          timerMinutes: this.readAloudSettings.ttsTimer,
-          timerChapters: this.readAloudSettings.timerChapters,
-          finishChapterAfterTimer: this.readAloudSettings.finishCurrentChapterAfterTimer,
-          voiceName: this.aloudVoiceName,
+          speedValue: this.playerUiState.speed,
+          timerMode: this.playerUiState.timerMode,
+          timerMinutes: this.playerUiState.timerMinutes,
+          timerChapters: this.playerUiState.timerChapters,
+          finishChapterAfterTimer: this.playerUiState.finishCurrentChapterAfterTimer,
+          voiceName: this.playerUiState.speakerName,
           voiceGroups: this.playerVoiceGroups(),
-          bgIndex: this.playerBgMode,
+          bgIndex: this.playerUiState.bgMode,
           // 背景改由形变宿主的视觉面渲染（它要吃「胶囊的脸 → 播放页底色」的交接透明度），
           // 播放页自己不再画一遍，否则两层背景叠加。
           showBackground: false,
-          onBgModeChange: (mode: number) => this.onPlayerBgModeChange(mode),
+          onBgModeChange: (mode: number) => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentSetBgMode(mode)),
           onBack: () => this.closeReadAloudPlayer(),
-          onPrevious: () => this.onAloudPrevious(),
-          onPreviousChapter: () => this.turnReadAloudChapter(-1),
-          onTogglePause: () => this.onAloudPauseToggle(),
-          onNextChapter: () => this.turnReadAloudChapter(1),
-          onNext: () => this.onAloudNext(),
+          onPrevious: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentPreviousParagraph()),
+          onPreviousChapter: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentPreviousChapter()),
+          onTogglePause: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentTogglePause()),
+          onNextChapter: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentNextChapter()),
+          onNext: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentNextParagraph()),
           onSeek: (index: number) => this.onPlayerSeek(index),
-          onSeekPosition: (position: number) => this.onPlayerSeekPosition(position),
-          onSelectChapter: (index: number) => this.onPlayerSelectChapter(index),
-          onSwitchToClassic: () => this.onPlayerSwitchToClassic(),
+          onSeekPosition: (position: number) => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentSeekTo(position)),
+          onSelectChapter: (index: number) => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentSelectChapter(index)),
+          onSwitchToClassic: () => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentSwitchToClassic()),
           onSelectVoice: (person: number, voiceId: string) => this.onPlayerSelectVoice(person, voiceId),
-          onRateChange: (rate: number) => this.onAloudRateChange(rate),
+          onRateChange: (rate: number) => this.readAloudPlayerViewModel?.onIntent(readAloudPlayerIntentSetSpeed(rate)),
           onTimerChange: (mode: string, minutes: number, chapters: number, finishAfterChapter: boolean) =>
             this.onAloudTimerChange(mode, minutes, chapters, finishAfterChapter),
           onOpenConfig: () => this.openPlayerConfig()
