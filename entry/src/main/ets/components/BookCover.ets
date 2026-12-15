@@ -1,4 +1,4 @@
-import { Book, bookCoverMark } from '../model/Book';
+import { Book, bookCoverMark, normalizeCoverUri } from '../model/Book';
 import { BookRepository } from '../data/repository/BookRepository';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { buildCoverTextLayout } from './CoverTextLayout';
@@ -257,7 +257,7 @@ export struct BookCover {
         : this.book.author.length > 0 ? this.book.author : (resolvedUri ?? '');
       return appContainer().coverAlbum.defaultCoverPath(this.isNight, seed);
     }
-    const uri = resolvedUri;
+    const uri = resolvedUri === undefined ? undefined : normalizeCoverUri(resolvedUri);
     if (uri === undefined) { return ''; }
     // 批3（r359）：「仅 WiFi 加载封面」（上游 CoverFetcher.kt:136
     // `if (loadOnlyWifi && !appCtx.isWifiConnect) throw IOException(...)` 同款判定）。

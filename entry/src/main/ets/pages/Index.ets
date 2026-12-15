@@ -2,7 +2,7 @@ import { DURATION_FADE } from '../components/UiTokens';
 import { APP_BOTTOM_INSET, APP_LEFT_INSET, APP_RIGHT_INSET, APP_TOP_INSET, TOC_AUTO_REFRESHED_THIS_LAUNCH } from '../lib/AppStateKeys';
 import { Book, BookChapter, BookMediaType,
   bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_LOCAL_TAG,
-  BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
+  BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE, displayCoverOf } from '../model/Book';
 import { AppRoute } from '../model/AppRoute';
 import { ProfileRoute } from '../model/ProfileRoute';
 import { ChapterDownloadQueue } from '../bookSource/ChapterDownloadQueue';
@@ -18699,12 +18699,12 @@ private canWriteInto(dir: string): boolean {
         ReadAloudMorphHost({
           visible: this.readAloudPlayerOpen,
           containerColor: this.themeColorSurfacePrimary,
-          coverUri: this.selectedBook.customCoverUri ?? this.selectedBook.coverUri ?? '',
+          coverUri: displayCoverOf(this.selectedBook) ?? '',
           coverPlaceholderColor: this.themeColorSurfacePrimary,
           // 视觉面的背景层由宿主自己画（与内容层分成两层，各自吃不同的透明度），
           // 所以播放页那边传 showBackground: false 避免画两遍。
           bgIndex: this.playerBgMode,
-          bgCoverUri: this.selectedBook.customCoverUri ?? this.selectedBook.coverUri ?? '',
+          bgCoverUri: displayCoverOf(this.selectedBook) ?? '',
           bgSurfaceColor: this.themeColorSurfacePrimary,
           onCollapsed: () => { this.showReadAloudPlayer = false; }
         }) {
@@ -18713,7 +18713,7 @@ private canWriteInto(dir: string): boolean {
           bookName: this.selectedBook.title,
           author: this.selectedBook.author,
           chapterTitle: this.selectedChapter,
-          coverUri: this.selectedBook.customCoverUri ?? this.selectedBook.coverUri ?? '',
+          coverUri: displayCoverOf(this.selectedBook) ?? '',
           isPlaying: this.aloudStateNum === ReadAloudState.PLAYING,
           unitIndex: this.aloudUnitIndex,
           unitTotal: this.aloudUnitTotal,

@@ -33,7 +33,7 @@ import {
   allBookmarkEffectShowMessage,
   emptyAllBookmarkUiState
 } from '../domain/contract/AllBookmarkContract';
-import { Book, bookCoverColor, bookCoverMark } from '../model/Book';
+import { Book, bookCoverColor, bookCoverMark, displayCoverOf } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking } from '../model/ReaderMarking';
@@ -249,7 +249,7 @@ export class AllBookmarkViewModel {
       const item: AllBookmarkBookUi = {
         key: key,
         bookId: book === undefined ? '' : book.id,
-        coverPath: book === undefined ? '' : (book.customCoverUri ?? book.coverUri ?? ''),
+        coverPath: book === undefined ? '' : (displayCoverOf(book) ?? ''),
         coverColor: book === undefined ? '#39424B' : bookCoverColor(book),
         coverMark: book === undefined ? (key.name.length > 0 ? key.name.substring(0, 1) : '书') : bookCoverMark(book),
         sourceOrigin: book === undefined ? '' : (book.origin ?? ''),
@@ -281,7 +281,7 @@ export class AllBookmarkViewModel {
         selected = {
           key: key,
           bookId: book === undefined ? '' : book.id,
-          coverPath: book === undefined ? '' : (book.customCoverUri ?? book.coverUri ?? ''),
+          coverPath: book === undefined ? '' : (displayCoverOf(book) ?? ''),
           coverColor: book === undefined ? '#39424B' : bookCoverColor(book),
           coverMark: book === undefined ? (key.name.length > 0 ? key.name.substring(0, 1) : '书') : bookCoverMark(book),
           sourceOrigin: book === undefined ? '' : (book.origin ?? ''),

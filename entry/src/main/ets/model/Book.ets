@@ -299,6 +299,27 @@ export function displayIntroOf(book: Book): string {
 }
 
 /**
+ * 封面展示地址：对齐上游 `BookExtensions.kt` 的 `getDisplayCover()`——
+ * 自定义封面非空时用自定义，否则用书源自带封面。
+ *
+ * 本地多一步路径归一化：`customCoverUri` 存的是裸路径（`BookRepository.chooseCustomCover`
+ * 第二参，为 `removeCustomCover` 删文件用），而 ArkUI `Image()` 要 `file://` 前缀才加载得到。
+ * 上游用 Coil 直接吃裸 File path，不存在这个问题——这是平台差异，不是取舍。
+ * 统一在这里补前缀，所有展示点拿到可直接加载的 URI，存量裸路径数据也一并修好。
+ */
+export function displayCoverOf(book: Book): string | undefined {
+  const custom = book.customCoverUri;
+  const chosen: string | undefined = custom !== undefined && custom.length > 0
+    ? custom : book.coverUri;
+  return chosen === undefined || chosen.length === 0 ? undefined : normalizeCoverUri(chosen);
+}
+
+/** 本地封面裸路径补 `file://`；已是 URI / 哨兵 / 网络地址的保持原样。 */
+export function normalizeCoverUri(uri: string): string {
+  return uri.startsWith('/') ? `file://${uri}` : uri;
+}
+
+/**
  * 章节。对应上游 BookChapter 实体与 chapters 表，
  * 章节不再是 Book 的字段，读取时按 bookUrl 从表里查。
  */

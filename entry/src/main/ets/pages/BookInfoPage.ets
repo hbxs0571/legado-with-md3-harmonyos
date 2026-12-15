@@ -1,6 +1,6 @@
 import { DURATION_FADE } from '../components/UiTokens';
 import { fileIo, fileUri } from '@kit.CoreFileKit';
-import { Book, BookMediaType, bookCoverColor, displayIntroOf, bookHasType,
+import { Book, BookMediaType, bookCoverColor, displayCoverOf, displayIntroOf, bookHasType,
   BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { BookGroupDraft } from '../model/BookGroup';
@@ -1205,7 +1205,7 @@ export struct BookInfoPage {
 
   /** 封面长按看大图（:301）。两个路径都空时不打开，给提示。 */
   private openPhotoPreview(): void {
-    const uri = this.book.customCoverUri ?? this.book.coverUri ?? '';
+    const uri = displayCoverOf(this.book) ?? '';
     if (uri.length === 0) {
       this.onUnavailableAction('这本书没有封面');
       return;
@@ -1782,10 +1782,8 @@ export struct BookInfoPage {
 
   /** 全屏预览的图源：先自定义封面，再书籍封面；都空时直接用内置默认封面。 */
   private photoPreviewSource(): string | Resource {
-    const custom = this.book.customCoverUri;
-    if (custom !== undefined && custom.length > 0) { return custom; }
-    const cover = this.book.coverUri;
-    if (cover !== undefined && cover.length > 0) { return cover; }
+    const display = displayCoverOf(this.book);
+    if (display !== undefined && display.length > 0) { return display; }
     return $r('app.media.image_cover_default');
   }
 

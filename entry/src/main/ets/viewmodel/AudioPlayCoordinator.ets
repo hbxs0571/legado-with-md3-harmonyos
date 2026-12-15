@@ -1,4 +1,4 @@
-import { Book, BookChapter } from '../model/Book';
+import { Book, BookChapter, displayCoverOf } from '../model/Book';
 import { BookSource } from '../model/BookSource';
 import { AudioPlay, isAudioBook } from '../model/AudioPlay';
 import { AudioPlayMode, PlayStatus } from '../domain/contract/AudioPlayContract';
@@ -326,18 +326,8 @@ export function bookUrlOfBook(book: Book): string {
   return book.contentPath ?? book.androidOriginalPath ?? '';
 }
 
-/**
- * 上游 `Book.getDisplayCover()`（`BookExtensions.kt`）：
- * 有自定义封面用自定义，否则用书源自带的封面。
- */
-export function displayCoverOf(book: Book): string | undefined {
-  const custom = book.customCoverUri;
-  if (custom !== undefined && custom.length > 0) {
-    return custom;
-  }
-  const cover = book.coverUri;
-  return cover !== undefined && cover.length > 0 ? cover : undefined;
-}
+// displayCoverOf 统一由 model/Book 提供（含裸路径归一化），这里 re-export 保持既有引用链。
+export { displayCoverOf };
 
 /** 上游 `chapter.getVariable("lyric")`：`variable` 是 JSON 串，取 `lyric` 键。 */
 export function lyricOfChapter(chapter: BookChapter | undefined): string | undefined {
