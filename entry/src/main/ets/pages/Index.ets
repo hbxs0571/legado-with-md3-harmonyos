@@ -1,6 +1,6 @@
 import { DURATION_FADE } from '../components/UiTokens';
 import { APP_BOTTOM_INSET, APP_LEFT_INSET, APP_RIGHT_INSET, APP_TOP_INSET, TOC_AUTO_REFRESHED_THIS_LAUNCH } from '../lib/AppStateKeys';
-import { Book, BookChapter, bookCoverColor, bookCoverMark, BookMediaType,
+import { Book, BookChapter, BookMediaType,
   bookRemoteUrl, BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_LOCAL, BOOK_TYPE_LOCAL_TAG,
   BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { AppRoute } from '../model/AppRoute';
@@ -31,9 +31,10 @@ import { MergedBook } from '../bookSource/SearchResultMerger';
 import {
   BookSourceManagePage, ReplaceRulesPage, TxtTocRulesPage, DictionaryRulesPage,
   HighlightTagRulesPage,
-  AllBookmarksPage, ReadRecordsPage, CacheManagementPage,
-  AboutAppPage, AiChatPage, AppSettingsHomePage, BookmarkBookSummary, BookmarkEntrySummary
+  ReadRecordsPage, CacheManagementPage,
+  AboutAppPage, AiChatPage, AppSettingsHomePage
 } from './ProfileSubPages';
+import { AllBookmarksPage } from './AllBookmarksPage';
 import { ReplaceEditPage } from './ReplaceEditPage';
 import { ReplaceEditRouteParams, defaultReplaceEditRouteParams } from '../viewmodel/ReplaceEditViewModel';
 import { ReadRecordOverviewPage } from './ReadRecordOverviewPage';
@@ -709,8 +710,6 @@ struct Index {
   @State readRecordSummaries: ReadRecordSummary[] = [];
   @State readerBookmarks: ReaderBookmark[] = [];
   @State readerMarkings: ReaderMarking[] = [];
-  /** 批5（:153）书签/笔记列表是否降序；从偏好读、切换时写回。 */
-  @State bookmarkSortDescending: boolean = false;
   @State replaceRules: ReplaceRule[] = [];
   /** TXT 目录规则列表，与仓储缓存同步。 */
   /** 高亮标签规则，启动时 load 一次；详情页按 @Prop 拿快照自己算匹配（:299）。 */
@@ -1905,7 +1904,6 @@ struct Index {
     this.restoreBookshelfLayout(context);
     this.restoreReaderBookmarks(context);
     this.restoreReaderMarkings(context);
-    this.restoreBookmarkListSettings(context);
     await this.restoreReaderSettings(context);
     // 多角色标记符号（上游 CastSyntaxStore.current 的首次装载点）：阅读器测量期
     // CastMarkers 读 CastSyntaxHolder.current，不预先装载就会一直用默认 << >> （ ）。
@@ -2768,122 +2766,6 @@ struct Index {
     try {
       const saved = await ReaderBookmarkExporter.saveToFile(context, content, fileName, isMarkdown);
       this.showUnavailableAction(saved ? `已导出 ${bookmarks.length} 条书签` : '未选择保存位置');
-    } catch (_) {
-      this.showUnavailableAction('书签导出失败');
-    }
-  }
-
-  /**
-   * 从「所有书签」页按 bookKey 导出某一本书的书签与笔记。
-   * 上游 AllBookmarkViewModel.exportBook 与阅读页目录导出是两套格式：
-   * 这里走 { bookmarks, notes } 双数组与两小节 Markdown，文件名带 -notes- 前缀。
-   */
-  private async exportBookmarksByKey(bookKey: string, isMarkdown: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const bookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => bookmark.bookId === bookKey);
-    const markings = this.readerMarkings.filter((marking: ReaderMarking) => marking.bookId === bookKey);
-    if (bookmarks.length === 0 && markings.length === 0) {
-      this.showUnavailableAction(Strings.get('no_bookmarks_to_export'));
-      return;
-    }
-    const first = bookmarks[0];
-    const firstMarking = markings[0];
-    const bookName = first !== undefined ? first.bookName : (firstMarking !== undefined ? firstMarking.bookName : '');
-    const author = first !== undefined ? first.bookAuthor
-      : (firstMarking !== undefined ? firstMarking.bookAuthor : '');
-    const fileName = ReaderBookmarkExporter.buildAllBookmarksFileName(bookName, isMarkdown);
-    const content = isMarkdown
-      ? ReaderBookmarkExporter.toAllBookmarksMarkdown(bookName, author, bookmarks, markings)
-      : ReaderBookmarkExporter.toAllBookmarksJson(bookmarks, markings);
-    try {
-      const saved = await ReaderBookmarkExporter.saveToFile(context, content, fileName, isMarkdown);
-      this.showUnavailableAction(saved
-        ? `已导出 ${bookmarks.length} 条书签、${markings.length} 条笔记`
-        : '未选择保存位置');
-    } catch (_) {
-      this.showUnavailableAction('书签导出失败');
-    }
-  }
-
-  /** 批5（:153）方向偏好只在启动时读一次，之后由 toggleBookmarkSortDescending 维护。 */
-  private async restoreBookmarkListSettings(context: Context): Promise<void> {
-    this.bookmarkSortDescending = await appContainer().bookmarkListSettings.loadSortDescending(context);
-  }
-
-  /** 批5（:153）切换排列方向：先翻状态，再落盘；写盘失败只提示，不回滚（下次进页面还按当前方向）。 */
-  private toggleBookmarkSortDescending(): void {
-    this.bookmarkSortDescending = !this.bookmarkSortDescending;
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    appContainer().bookmarkListSettings.saveSortDescending(context, this.bookmarkSortDescending).catch(() => {
-      this.showUnavailableAction('排序方向保存失败，请重试');
-    });
-  }
-
-  /**
-   * 批5（:152）批量删除书签/笔记。
-   * 两个仓储分开落盘，与单条删除 deleteReaderBookmark 同一条路：先过滤出新列表，保存成功后再改状态；
-   * 保存失败时状态保持原样，避免界面显示已删除、库里还在。
-   */
-  private async deleteBookmarkEntries(bookmarkIds: string[], markingIds: string[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.showUnavailableAction('无法删除书签');
-      return;
-    }
-    const nextBookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => !bookmarkIds.includes(bookmark.id));
-    const nextMarkings = this.readerMarkings.filter((marking: ReaderMarking) => !markingIds.includes(marking.id));
-    // 删除条数要在赋值前算，赋值后长度已经变了
-    const removed = (this.readerBookmarks.length - nextBookmarks.length) +
-      (this.readerMarkings.length - nextMarkings.length);
-    try {
-      if (nextBookmarks.length !== this.readerBookmarks.length) {
-        await appContainer().readerBookmark.save(context, nextBookmarks);
-        this.readerBookmarks = nextBookmarks;
-      }
-      if (nextMarkings.length !== this.readerMarkings.length) {
-        await appContainer().readerMarking.save(context, nextMarkings);
-        this.readerMarkings = nextMarkings;
-      }
-      if (removed > 0) {
-        this.showUnavailableAction(`已删除 ${removed} 条`);
-      }
-    } catch (_) {
-      this.showUnavailableAction('书签删除失败，请重试');
-    }
-  }
-
-  /**
-   * 批5（:152）批量导出选中条目。
-   * 复用整本导出的两个构造器（toAllBookmarksMarkdown / toAllBookmarksJson），只是把输入换成按 id 过滤后的子集，
-   * 文件名仍按书取，避免多出一套格式。书签名/作者取自第一条命中记录，与 exportBookmarksByKey 同口径。
-   */
-  private async exportSelectedBookmarkEntries(ids: string[], isMarkdown: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const bookmarks = this.readerBookmarks.filter((bookmark: ReaderBookmark) => ids.includes(bookmark.id));
-    const markings = this.readerMarkings.filter((marking: ReaderMarking) => ids.includes(marking.id));
-    if (bookmarks.length === 0 && markings.length === 0) {
-      this.showUnavailableAction('没有选中可导出的条目');
-      return;
-    }
-    const first = bookmarks[0];
-    const firstMarking = markings[0];
-    const bookName = first !== undefined ? first.bookName : (firstMarking !== undefined ? firstMarking.bookName : '');
-    const author = first !== undefined ? first.bookAuthor
-      : (firstMarking !== undefined ? firstMarking.bookAuthor : '');
-    const fileName = ReaderBookmarkExporter.buildAllBookmarksFileName(bookName, isMarkdown);
-    const content = isMarkdown
-      ? ReaderBookmarkExporter.toAllBookmarksMarkdown(bookName, author, bookmarks, markings)
-      : ReaderBookmarkExporter.toAllBookmarksJson(bookmarks, markings);
-    try {
-      const saved = await ReaderBookmarkExporter.saveToFile(context, content, fileName, isMarkdown);
-      this.showUnavailableAction(saved
-        ? `已导出 ${bookmarks.length} 条书签、${markings.length} 条笔记`
-        : '未选择保存位置');
     } catch (_) {
       this.showUnavailableAction('书签导出失败');
     }
@@ -3812,102 +3694,6 @@ struct Index {
   private closeReaderSearchNav(): void {
     this.readerSearchNavItems = [];
     this.readerSearchNavIndex = -1;
-  }
-
-  private getBookmarkBookSummaries(): BookmarkBookSummary[] {
-    const summaries: BookmarkBookSummary[] = [];
-    for (let index = 0; index < this.readerBookmarks.length; index++) {
-      const bookmark = this.readerBookmarks[index];
-      if (bookmark === undefined) { continue; }
-      const existingIndex = summaries.findIndex((summary: BookmarkBookSummary) => summary.key === bookmark.bookId);
-      if (existingIndex < 0) {
-        summaries.push({
-          key: bookmark.bookId, title: bookmark.bookName, author: bookmark.bookAuthor,
-          bookmarkCount: 1, noteCount: 0, sourceUrl: bookmark.bookUrl,
-          coverUri: '', coverColor: '', coverMark: ''
-        });
-      } else {
-        const current = summaries[existingIndex];
-        if (current !== undefined) {
-          summaries[existingIndex] = {
-            key: current.key, title: current.title, author: current.author,
-            bookmarkCount: current.bookmarkCount + 1, noteCount: current.noteCount, sourceUrl: current.sourceUrl,
-            coverUri: current.coverUri, coverColor: current.coverColor, coverMark: current.coverMark
-          };
-        }
-      }
-    }
-    for (let index = 0; index < this.readerMarkings.length; index++) {
-      const marking = this.readerMarkings[index];
-      if (marking === undefined) { continue; }
-      const existingIndex = summaries.findIndex((summary: BookmarkBookSummary) => summary.key === marking.bookId);
-      if (existingIndex < 0) {
-        summaries.push({
-          key: marking.bookId, title: marking.bookName, author: marking.bookAuthor,
-          bookmarkCount: 0, noteCount: 1, sourceUrl: marking.bookUrl,
-          coverUri: '', coverColor: '', coverMark: ''
-        });
-      } else {
-        const current = summaries[existingIndex];
-        if (current !== undefined) {
-          summaries[existingIndex] = {
-            key: current.key, title: current.title, author: current.author,
-            bookmarkCount: current.bookmarkCount, noteCount: current.noteCount + 1, sourceUrl: current.sourceUrl,
-            coverUri: current.coverUri, coverColor: current.coverColor, coverMark: current.coverMark
-          };
-        }
-      }
-    }
-    // 上游 BookmarkBookUi.coverPath 取 bookRepository.getBook(key.name, key.author).getDisplayCover()，
-    // 本地按 bookId 找回书籍，取自定义封面优先的 coverUri，供卡片渲染 52dp 封面。
-    const withCover: BookmarkBookSummary[] = summaries.map((summary: BookmarkBookSummary): BookmarkBookSummary => {
-      const book = this.books.find((item: Book) => item.id === summary.key);
-      if (book === undefined) { return summary; }
-      const cover = book.customCoverUri !== undefined && book.customCoverUri.length > 0
-        ? book.customCoverUri : (book.coverUri ?? '');
-      return {
-        key: summary.key, title: summary.title, author: summary.author,
-        bookmarkCount: summary.bookmarkCount, noteCount: summary.noteCount, sourceUrl: summary.sourceUrl,
-        coverUri: cover, coverColor: bookCoverColor(book), coverMark: bookCoverMark(book)
-      };
-    });
-    // 上游 AllBookmarkViewModel 对书籍列表按书名排序（sortedBy { it.key.name }），
-    // 本地原来按存储里第一次出现的顺序，书名多了会乱。
-    return withCover.sort((left: BookmarkBookSummary, right: BookmarkBookSummary) =>
-      left.title.localeCompare(right.title));
-  }
-
-  /**
-   * 「所有书签」页的条目列表。
-   * 上游把 SavedBookmark 与 Marking 混在一个 detailItems 里按章节序排列，
-   * 本地用 kind 区分；笔记的 excerpt 取 selectedText、note 取用户备注。
-   */
-  private getBookmarkEntrySummaries(): BookmarkEntrySummary[] {
-    const entries: BookmarkEntrySummary[] = this.readerBookmarks.map((bookmark: ReaderBookmark): BookmarkEntrySummary => ({
-      id: bookmark.id,
-      bookKey: bookmark.bookId,
-      chapterName: bookmark.chapterName,
-      excerpt: bookmark.bookText,
-      note: bookmark.content,
-      kind: 'bookmark',
-      chapterIndex: bookmark.chapterIndex,
-      chapterPosition: bookmark.chapterPosition,
-      sourceUrl: bookmark.bookUrl
-    }));
-    this.readerMarkings.forEach((marking: ReaderMarking) => {
-      entries.push({
-        id: marking.id,
-        bookKey: marking.bookId,
-        chapterName: marking.chapterName,
-        excerpt: marking.selectedText,
-        note: marking.note,
-        kind: 'note',
-        chapterIndex: marking.chapterIndex,
-        chapterPosition: marking.chapterPosition,
-        sourceUrl: marking.bookUrl
-      });
-    });
-    return entries;
   }
 
   /**
@@ -17845,7 +17631,10 @@ private canWriteInto(dir: string): boolean {
           })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.ALL_BOOKMARKS) {
-          AllBookmarksPage({ books: this.getBookmarkBookSummaries(), entries: this.getBookmarkEntrySummaries(), onBack: () => this.route = this.profileDetailReturnRoute, onUnavailableAction: (message: string) => this.showUnavailableAction(message), onOpenBookmark: (bookmarkId: string) => this.openReaderBookmark(bookmarkId), onEditBookmark: (bookmarkId: string) => this.editReaderBookmark(bookmarkId), onOpenMarking: (markingId: string) => this.openReaderMarking(markingId), onExportBookmarks: (bookKey: string, isMarkdown: boolean) => this.exportBookmarksByKey(bookKey, isMarkdown), sortDescending: this.bookmarkSortDescending, onToggleSortDescending: () => this.toggleBookmarkSortDescending(), onDeleteEntries: (bookmarkIds: string[], markingIds: string[]) => { this.deleteBookmarkEntries(bookmarkIds, markingIds); }, onExportSelectedEntries: (ids: string[], isMarkdown: boolean) => { this.exportSelectedBookmarkEntries(ids, isMarkdown); } })
+          AllBookmarksPage({
+            onBack: () => this.route = this.profileDetailReturnRoute,
+            onUnavailableAction: (message: string) => this.showUnavailableAction(message)
+          })
         .transition(this.routeTransition())
         } else if (this.profileSubpage === ProfileRoute.READ_RECORDS) {
           ReadRecordsPage({
