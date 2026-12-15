@@ -58,6 +58,27 @@ import { CrashLogFile, CrashLogRepository } from '../data/repository/CrashLogRep
 import { OtherSettingsRepository } from '../data/repository/OtherSettingsRepository';
 import { ReadRecordDetail, ReadRecordSession, ReadRecordSummary, ReadTimeRecord } from '../model/ReadRecord';
 import { ReadRecordRepository } from '../data/repository/ReadRecordRepository';
+// 阅读记录页状态容器：页面只发 Intent、渲染 state、消费 Effect，取数/写库都在 VM。
+import {
+  ReadRecordDisplayMode,
+  ReadRecordEffect,
+  ReadRecordIntent,
+  ReadRecordUiState,
+  readRecordIntentClearRecords,
+  readRecordIntentDeleteDetail,
+  readRecordIntentDeleteRecord,
+  readRecordIntentDeleteSession,
+  readRecordIntentMergeRecords,
+  readRecordIntentRepairDatabase,
+  readRecordIntentRestoreDeleteConfirmation,
+  readRecordIntentScanRepair,
+  readRecordIntentSearch,
+  readRecordIntentSelectDate,
+  readRecordIntentSetDisplayMode,
+  readRecordIntentSetEnabled,
+  readRecordIntentSetSkipDeleteConfirm
+} from '../domain/contract/ReadRecordContract';
+import { ReadRecordViewModel } from '../viewmodel/ReadRecordViewModel';
 import { TxtTocRule } from '../model/TxtTocRule';
 import { TxtTocRuleRepository } from '../data/repository/TxtTocRuleRepository';
 import { util } from '@kit.ArkTS';
@@ -7705,9 +7726,13 @@ export struct ReadRecordsPage {
   onOpenOverview: () => void = () => {};
   /** 点条目打开书：由 Index 按书名+作者反查书架并 openBook。 */
   onOpenBook: (bookName: string, bookAuthor: string) => void = (_bookName: string, _bookAuthor: string) => {};
-  @Prop records: ReadTimeRecord[] = [];
-  @Prop details: ReadRecordDetail[] = [];
-  @Prop summaries: ReadRecordSummary[] = [];
+  // 阅读记录状态容器：VM 是取数与写库的唯一入口，页面只发 Intent、渲染 state、消费 Effect。
+  // records/details/summaries/displayMode/recordEnabled/skipDeleteConfirm 由 VM 的 state sink 回写，
+  // 页面其余视图计算照旧读这些字段——已验证 1:1 的渲染代码一行不动。
+  @State records: ReadTimeRecord[] = [];
+  @State details: ReadRecordDetail[] = [];
+  @State summaries: ReadRecordSummary[] = [];
+  private rrModel: ReadRecordViewModel | undefined = undefined;
   /**
    * 书架全量书籍：封面（coverUri）与私密判定（isPrivate / groupNames）都要靠它反查。
    * 阅读记录表里只存书名+作者，没有 bookUrl 也没有封面路径。
@@ -7778,16 +7803,46 @@ export struct ReadRecordsPage {
   @State mergeSearchQuery: string = '';
 
   aboutToAppear(): void {
-    this.recordEnabled = appContainer().readRecord.isEnabled();
+    // 阅读记录改由状态容器驱动：VM 负责读四张表 + 偏好，页面只渲染它推来的 state。
+    this.rrModel = new ReadRecordViewModel();
+    this.rrModel.bindStateSink((state: ReadRecordUiState): void => {
+      this.records = state.records;
+      this.details = state.details;
+      this.summaries = state.summaries;
+      this.recordEnabled = state.readRecordEnabled;
+      this.displayMode = state.displayMode as number;
+      this.skipDeleteConfirm = state.skipDeleteConfirm;
+      this.searchQuery = state.searchKey;
+      this.selectedDateKey = state.selectedDate;
+      // 修复报告：VM 把报告放进 UiState（对齐上游 :503-512 的 LaunchedEffect），
+      // 内容变化时才弹一次对话框，避免每次 refresh 重复弹。
+      if (state.repairReport.length > 0 && state.repairReport !== this.lastRepairReport) {
+        this.lastRepairReport = state.repairReport;
+        this.openRepairReportDialog(state.repairReport);
+      } else if (state.repairReport.length === 0) {
+        this.lastRepairReport = '';
+      }
+    });
+    this.rrModel.bindEffectSink((effect: ReadRecordEffect): void => {
+      if (effect.kind === 'ShowMessage') { this.onUnavailableAction(effect.message); }
+    });
     const context = this.getUIContext().getHostContext();
-    if (context !== undefined) {
-      appContainer().readRecord.loadSkipDeleteConfirm(context).then((value: boolean) => {
-        this.skipDeleteConfirm = value;
-      });
-      appContainer().readRecord.loadDisplayMode(context).then((mode: string) => {
-        this.displayMode = mode === 'TIMELINE' ? 1 : (mode === 'LATEST' ? 2 : 0);
-      });
-    }
+    if (context !== undefined) { this.rrModel.initialize(context); }
+  }
+
+  aboutToDisappear(): void {
+    // 切走前等 VM 排队写库落地，再解绑，避免 state/effect 回写到已销毁的页面。
+    this.rrModel?.awaitIdle();
+    this.rrModel?.dispose();
+    this.rrModel = undefined;
+  }
+
+  /** 上次已弹窗的修复报告，避免同一份报告随每次 refresh 重复弹。 */
+  private lastRepairReport: string = '';
+
+  /** 页面所有动作统一经 VM 分发（对齐上游 `onIntent = viewModel::onIntent`）。 */
+  private sendIntent(intent: ReadRecordIntent): void {
+    this.rrModel?.onIntent(intent);
   }
 
   private getModeLabel(): string {
@@ -7901,16 +7956,21 @@ export struct ReadRecordsPage {
   }
 
   private cycleDisplayMode(): void {
-    this.displayMode = (this.displayMode + 1) % 3;
+    // 上游 `ReadRecordScreen.kt:322` 发 SetDisplayMode；档位回写由 VM state sink 完成。
+    const nextDisplay: ReadRecordDisplayMode =
+      ((this.displayMode + 1) % 3) as ReadRecordDisplayMode;
+    this.sendIntent(readRecordIntentSetDisplayMode(nextDisplay));
     // 切视图清选择（上游切 DisplayMode 时 selectedItemKeys=emptySet）
     this.clearSelection();
     // 列表数据整体替换，旧滚动偏移会残留；回顶并清掉，避免悬浮条误显。
     this.recordListScroller.scrollToIndex(0, false);
     this.listFirstVisibleIndex = 0;
     this.listFirstVisibleScrollOffset = 0;
+    // 档位偏好仍要落盘（VM 的 SetDisplayMode 只重算状态，持久化是本地既有行为）。
+    // 用 nextDisplay 而非 this.displayMode，不依赖 state sink 的同步回写时序。
     const context = this.hostContext();
     if (context !== undefined) {
-      const mode = this.displayMode === 1 ? 'TIMELINE' : (this.displayMode === 2 ? 'LATEST' : 'AGGREGATE');
+      const mode = nextDisplay === 1 ? 'TIMELINE' : (nextDisplay === 2 ? 'LATEST' : 'AGGREGATE');
       appContainer().readRecord.setDisplayMode(context, mode);
     }
   }
@@ -8234,21 +8294,21 @@ export struct ReadRecordsPage {
   }
 
   /** 确认框点删除：应用两档，长期档写 preferences，然后逐条删。 */
-  private async confirmDeleteSelected(): Promise<void> {
+  private confirmDeleteSelected(): void {
     this.showDeleteConfirm = false;
     this.skipDeleteConfirmForPage = this.skipDeleteConfirmPageDraft || this.skipDeleteConfirmLongTermDraft;
     if (this.skipDeleteConfirmLongTermDraft) {
-      const context = this.hostContext();
-      if (context !== undefined) { await appContainer().readRecord.setSkipDeleteConfirm(context, true); }
-      this.skipDeleteConfirm = true;
+      // 长期档写 preferences 走 VM（对齐上游 SetSkipDeleteConfirm），回写由 state sink 完成。
+      this.sendIntent(readRecordIntentSetSkipDeleteConfirm(true));
     }
-    await this.performDeleteSelected();
+    this.performDeleteSelected();
   }
 
-  /** 逐条走批 0 的删除方法，删完清空选择并通知 Index 重读三表。 */
-  private async performDeleteSelected(): Promise<void> {
-    const context = this.hostContext();
-    if (context === undefined) { return; }
+  /**
+   * 逐条按 key 前缀分派三条删除 Intent（对齐上游 `deleteSelection` :774-785）。
+   * 写库、重读四表、发「已删除」effect 都在 VM 里；这里只负责把展示态的 key 翻译成 intent 目标。
+   */
+  private performDeleteSelected(): void {
     const keys: string[] = [];
     this.selectedKeys.forEach((key: string) => keys.push(key));
     for (const key of keys) {
@@ -8256,8 +8316,7 @@ export struct ReadRecordsPage {
       if (parts[0] === 'D') {
         const hit = this.details.find((item: ReadRecordDetail) =>
           item.bookName === parts[1] && item.bookAuthor === parts[2] && item.date === parts[3]);
-        await appContainer().readRecord.deleteDetailByIdKey(context,
-          hit !== undefined ? hit.deviceId : '', parts[1], parts[2], parts[3]);
+        if (hit !== undefined) { this.sendIntent(readRecordIntentDeleteDetail(hit)); }
       } else if (parts[0] === 'T') {
         const startTime = Number(parts[3]);
         const endTime = Number(parts[4]);
@@ -8269,30 +8328,30 @@ export struct ReadRecordsPage {
             deviceId: '', bookName: parts[1], bookAuthor: parts[2], bookUrl: hit.bookId,
             startTime: startTime, endTime: endTime, chapterIndex: 0
           };
-          await appContainer().readRecord.deleteSessionById(context, session);
+          this.sendIntent(readRecordIntentDeleteSession(session));
         }
       } else if (parts[0] === 'L') {
-        await appContainer().readRecord.deleteSummaryByKey(context, parts[1], parts[2]);
+        const hit = this.summaries.find((item: ReadRecordSummary) =>
+          item.bookName === parts[1] && item.bookAuthor === parts[2]);
+        if (hit !== undefined) { this.sendIntent(readRecordIntentDeleteRecord(hit)); }
       }
     }
     this.clearSelection();
+    // Index 侧三表也给总览页供数，VM 只刷自己这页，这里仍通知宿主重读一次。
     this.onRecordsChanged();
   }
 
-  /** 动作单「恢复删除确认」：把长期档与临时档都清掉。 */
+  /** 动作单「恢复删除确认」：把长期档与临时档都清掉（上游 RestoreDeleteConfirmation）。 */
   private restoreDeleteConfirm(): void {
-    const context = this.hostContext();
-    if (context !== undefined) { appContainer().readRecord.setSkipDeleteConfirm(context, false); }
+    this.sendIntent(readRecordIntentRestoreDeleteConfirmation());
     this.skipDeleteConfirm = false;
     this.skipDeleteConfirmForPage = false;
     this.showActionsSheet = false;
-    this.onUnavailableAction(Strings.get('delete_confirmation_restored'));
+    // 「已恢复删除确认」提示由 VM 的 Effect 发出，页面不再重复弹。
   }
 
   /** 打开合并对话框：以最后阅读视图点中的那条为目标取候选。 */
   private async openMergeSheetForRecord(record: ReadTimeRecord): Promise<void> {
-    const context = this.hostContext();
-    if (context === undefined) { return; }
     let target: ReadRecordSummary | undefined = this.summaries.find((item: ReadRecordSummary) =>
       item.bookName === record.bookName && item.bookAuthor === record.bookAuthor);
     if (target === undefined) {
@@ -8301,7 +8360,8 @@ export struct ReadRecordsPage {
         readTime: 0, lastRead: 0
       };
     }
-    const candidates = await appContainer().readRecord.loadMergeCandidates(context, target);
+    // 候选查询走 VM 的 getMergeCandidates（对齐上游 loadBookCover/loadMergeCandidates 注入）。
+    const candidates = await this.rrModel?.getMergeCandidates(target) ?? [];
     this.mergeTarget = target;
     this.mergeCandidates = candidates;
     // 默认预选所有同名候选（上游 mergeDialogData 初始 selectedMergeKeys）：
@@ -8333,15 +8393,14 @@ export struct ReadRecordsPage {
     this.mergeSelectedKeys = next;
   }
 
-  /** 确认合并：把勾选的候选会话改判到目标，再通知 Index 重读三表。 */
-  private async confirmMerge(): Promise<void> {
-    const context = this.hostContext();
+  /** 确认合并：发 MergeRecords Intent（写库/重读/提示都在 VM），再通知 Index 重读三表。 */
+  private confirmMerge(): void {
     const target = this.mergeTarget;
-    if (context === undefined || target === undefined) { return; }
+    if (target === undefined) { return; }
     const sources = this.mergeCandidates.filter((item: ReadRecordSummary) =>
       this.mergeSelectedKeys.has(this.mergeCandidateKey(item)));
     if (sources.length === 0) { return; }
-    await appContainer().readRecord.mergeReadRecords(context, target, sources);
+    this.sendIntent(readRecordIntentMergeRecords(target, sources));
     this.showMergeSheet = false;
     this.mergeTarget = undefined;
     this.onRecordsChanged();
@@ -8377,13 +8436,10 @@ export struct ReadRecordsPage {
     return context;
   }
 
-  /** 启用/停用阅读记录总开关，对应上游 localPreferences 的 readRecordEnabled。 */
-  private async toggleRecordEnabled(): Promise<void> {
-    const context = this.hostContext();
-    if (context === undefined) { return; }
-    const enabled = !appContainer().readRecord.isEnabled();
-    await appContainer().readRecord.setEnabled(context, enabled);
-    this.recordEnabled = enabled;
+  /** 启用/停用阅读记录总开关（上游 SetEnabled）；写库走 VM，开关态由 state sink 回写。 */
+  private toggleRecordEnabled(): void {
+    const enabled = !this.recordEnabled;
+    this.sendIntent(readRecordIntentSetEnabled(enabled));
     this.onUnavailableAction(enabled ? '已启用阅读记录，之后会继续记账' : '已停用阅读记录，期间不再记账');
   }
 
@@ -8435,32 +8491,26 @@ export struct ReadRecordsPage {
     this.repairReportText = '';
   }
 
-  /** 扫描重复/异常记录，只读不改数据。 */
-  private async runScanIssues(): Promise<void> {
-    const context = this.hostContext();
-    if (context === undefined) { return; }
-    const report = await appContainer().readRecord.scanIssues(context);
-    // 扫描与修复共用上游三段格式；扫描阶段 mergedCount 表示可合并条数。
-    this.openRepairReportDialog(
-      `合并：${report.mergedCount}，异常：${report.exceptionCount}，字段完全相同的阅读时段记录：${report.duplicateSessionCount}`
-    );
+  /**
+   * 扫描重复/异常记录（上游 ScanRepair）。
+   * 报告文本由 VM 格式化后放进 UiState.repairReport，弹窗统一在 state sink 里触发。
+   */
+  private runScanIssues(): void {
+    this.sendIntent(readRecordIntentScanRepair());
   }
 
-  /** 修复重复记录与身份写法，并按会话重算明细与汇总。 */
-  private async runRepair(): Promise<void> {
-    const context = this.hostContext();
-    if (context === undefined) { return; }
-    const report = await appContainer().readRecord.repair(context);
-    this.openRepairReportDialog(
-      `合并：${report.mergedCount}，异常：${report.exceptionCount}，字段完全相同的阅读时段记录：${report.duplicateSessionCount}`
-    );
-    const total = report.duplicateSessionCount + report.normalizedRecordCount + report.mergedCount;
-    if (total > 0) { this.onRecordsChanged(); }
+  /**
+   * 修复重复记录与身份写法（上游 RepairDatabase），并按会话重算明细与汇总。
+   * 报告弹窗走 state sink；Index 侧三表也要重读，供返回后的总览页使用。
+   */
+  private runRepair(): void {
+    this.sendIntent(readRecordIntentRepairDatabase());
+    this.onRecordsChanged();
   }
 
   /** 清空全部本地阅读记录（含当前未落库的会话），有确认面板。 */
   private requestClearAll(): void {
-    if (this.records.length === 0 && !appContainer().readRecord.isEnabled()) {
+    if (this.records.length === 0 && !this.recordEnabled) {
       this.onUnavailableAction('当前没有可清空的阅读记录');
       return;
     }
@@ -8471,13 +8521,11 @@ export struct ReadRecordsPage {
     this.showClearConfirm = true;
   }
 
-  private async confirmClearAll(): Promise<void> {
+  /** 清空走 ClearRecords Intent（写库/重读/提示都在 VM）。 */
+  private confirmClearAll(): void {
     this.showClearConfirm = false;
-    const context = this.hostContext();
-    if (context === undefined) { return; }
-    await appContainer().readRecord.clearAll(context);
+    this.sendIntent(readRecordIntentClearRecords());
     this.onRecordsChanged();
-    this.onUnavailableAction('阅读记录已清空');
   }
 
   @Builder
@@ -8529,7 +8577,7 @@ export struct ReadRecordsPage {
         accessibilityLabel: '搜索',
         onSelect: () => {
           this.showSearch = !this.showSearch;
-          if (!this.showSearch) { this.searchQuery = ''; }
+          if (!this.showSearch) { this.sendIntent(readRecordIntentSearch('')); }
         }
       })
       // 上游 `ReadRecordScreen.kt:333-336` 溢出取 `R.string.more_actions`（不是 `more_menu`）。
@@ -8563,7 +8611,7 @@ export struct ReadRecordsPage {
             .backgroundColor(Color.Transparent).layoutWeight(1)
             .id('my_read_record_search')
             .onAppear(() => focusControl.requestFocus('my_read_record_search'))
-            .onChange((value: string) => this.searchQuery = value)
+            .onChange((value: string) => this.sendIntent(readRecordIntentSearch(value)))
         }.width('calc(100% - 32vp)').height(48).padding({ left: 14, right: 14 })
           .margin({ left: 16, right: 16, top: 8, bottom: 4 }).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(24)
           .transition(TransitionEffect.OPACITY.animation({ duration: DURATION_FADE, curve: Curve.EaseInOut }))
@@ -8574,7 +8622,7 @@ export struct ReadRecordsPage {
           Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)} 的记录`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
           Text(Strings.get('view_all')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
-            .onClick(() => { this.selectedDateKey = ''; })
+            .onClick(() => { this.sendIntent(readRecordIntentSelectDate('')); })
         }.width('calc(100% - 32vp)').padding({ left: 14, right: 14, top: 10, bottom: 10 })
           .margin({ left: 16, right: 16, top: 8 })
           .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary))
@@ -9113,7 +9161,7 @@ export struct ReadRecordsPage {
           Text(`只看 ${appContainer().readRecord.formatFriendlyDate(this.selectedDateKey)}`)
             .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary).layoutWeight(1)
           Text(Strings.get('view_all')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorAccent)
-            .onClick(() => { this.selectedDateKey = ''; })
+            .onClick(() => { this.sendIntent(readRecordIntentSelectDate('')); })
         }.width('100%').padding({ left: 18, right: 18, bottom: 8 })
       }
       ReadRecordHeatmap({
@@ -9122,7 +9170,7 @@ export struct ReadRecordsPage {
         selectedDate: this.selectedDateKey,
         mode: this.heatmapMode,
         onDateSelected: (date: string) => {
-          this.selectedDateKey = date;
+          this.sendIntent(readRecordIntentSelectDate(date));
           this.showCalendarSheet = false;
         }
       })
