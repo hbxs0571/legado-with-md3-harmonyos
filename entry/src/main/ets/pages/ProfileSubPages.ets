@@ -198,6 +198,7 @@ import {
   replaceRuleIntentCancelImport,
   replaceRuleIntentClearSelection,
   replaceRuleIntentDeleteGroup,
+  replaceRuleIntentDeleteGroups,
   replaceRuleIntentDeleteRule,
   replaceRuleIntentDeleteSelection,
   replaceRuleIntentDisableSelection,
@@ -2971,6 +2972,10 @@ export struct ReplaceRulesPage {
         this.dispatch(replaceRuleIntentDeleteGroup(name));
         return this.model === undefined ? Promise.resolve() : this.model.awaitIdle();
       },
+      onDeleteGroups: (names: string[]): Promise<void> => {
+        this.dispatch(replaceRuleIntentDeleteGroups(names));
+        return this.model === undefined ? Promise.resolve() : this.model.awaitIdle();
+      },
       onClose: (): void => { this.sheetMode = ''; },
       onUnavailableAction: (message: string): void => { this.onUnavailableAction(message); }
     })
@@ -3586,6 +3591,10 @@ export struct ReplaceRuleGroupSheet {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
   @StorageProp('themeColorTextSecondary') themeColorTextSecondary: string = '#2E3038';
   @StorageProp('themeColorTextTertiary') themeColorTextTertiary: string = '#6A6D77';
+  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E3E5F5';
+  @StorageProp('themeColorOnSecondaryContainer') themeColorOnSecondaryContainer: string = '#101C4E';
+  @StorageProp('themeColorOnPrimary') themeColorOnPrimary: string = '#FFFFFF';
+  @StorageProp('themeColorOutlineVariant') themeColorOutlineVariant: string = '#C4C6D0';
   /**
    * 初始分组清单。面板是 bindSheet 的 builder 内容，打开期间不会随父级重新构建，
    * 因此不能只靠这个入参刷新，增删改之后由 reloadGroups() 从仓储重新取。
@@ -3596,6 +3605,8 @@ export struct ReplaceRuleGroupSheet {
    *  新增分组只能由规则编辑器里输入新分组名产生，故这里不提供新增回调。 */
   onRenameGroup: (oldName: string, newName: string) => Promise<void> = async (_o: string, _n: string) => {};
   onRemoveGroup: (name: string) => Promise<void> = async (_name: string) => {};
+  /** 批量删分组：上游 GroupManageBottomSheet 的 onDeleteGroups（ReplaceRuleScreen.kt:275）。 */
+  onDeleteGroups: (names: string[]) => Promise<void> = async (_names: string[]) => {};
   onClose: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   /** 面板内实际渲染的分组，操作后自行刷新，不等父级重建。 */
@@ -3603,6 +3614,9 @@ export struct ReplaceRuleGroupSheet {
   @State groupInput: string = '';
   /** 非空表示正在重命名该分组；上游是点开某一条后行内展开输入框。 */
   @State groupEditing: string = '';
+  /** 选择模式状态：上游 GroupManageBottomSheet.kt:61-63 的四个 remember 状态。 */
+  @State private inSelectionMode: boolean = false;
+  @State private selectedGroups: Set<string> = new Set<string>();
 
   aboutToAppear(): void {
     this.reloadGroups();
@@ -3643,40 +3657,146 @@ export struct ReplaceRuleGroupSheet {
   /** 删除分组：等落盘完成再刷新，保证列表与实际存储一致。 */
   private async removeGroup(name: string): Promise<void> {
     await this.onRemoveGroup(name);
+    this.cancelEditing();
     this.reloadGroups();
+  }
+
+  /** 退选择模式：上游 GroupManageBottomSheet.kt:65-86 关闭/清空时复位全部选择态。 */
+  private exitSelection(): void {
+    this.inSelectionMode = false;
+    this.selectedGroups = new Set<string>();
+  }
+
+  /** 切换单个分组勾选：上游 GroupManageBottomSheet.kt:190-196。 */
+  private toggleSelect(group: string): void {
+    const next = new Set<string>(this.selectedGroups);
+    if (next.has(group)) {
+      next.delete(group);
+    } else {
+      next.add(group);
+    }
+    this.selectedGroups = next;
+  }
+
+  /** 全选/全不选：上游 GroupManageBottomSheet.kt:145-159、221-236。 */
+  private toggleSelectAll(): void {
+    const all = this.customGroups();
+    this.selectedGroups = this.selectedGroups.size === all.length
+      ? new Set<string>() : new Set<string>(all);
+  }
+
+  /** 单选删除确认：上游 GroupManageBottomSheet.kt:88-100 的 AppAlertDialog(delete/sure_del/ok/cancel)。 */
+  private confirmDeleteGroup(group: string): void {
+    this.getUIContext().showAlertDialog({
+      title: Strings.get('delete'),
+      message: Strings.get('sure_del'),
+      autoCancel: true,
+      primaryButton: {
+        value: Strings.get('ok'),
+        action: async () => { await this.removeGroup(group); }
+      },
+      secondaryButton: {
+        value: Strings.get('cancel'),
+        fontColor: this.themeColorTextTertiary,
+        action: () => {}
+      }
+    });
+  }
+
+  /** 批量删除确认：上游 GroupManageBottomSheet.kt:102-121，确认后退选择态并刷新。 */
+  private confirmDeleteGroups(): void {
+    const names: string[] = [];
+    this.selectedGroups.forEach((name: string) => names.push(name));
+    this.getUIContext().showAlertDialog({
+      title: Strings.get('delete'),
+      message: Strings.get('sure_del'),
+      autoCancel: true,
+      primaryButton: {
+        value: Strings.get('ok'),
+        action: async () => {
+          await this.onDeleteGroups(names);
+          this.exitSelection();
+          this.reloadGroups();
+        }
+      },
+      secondaryButton: {
+        value: Strings.get('cancel'),
+        fontColor: this.themeColorTextTertiary,
+        action: () => {}
+      }
+    });
   }
 
   build() {
     Column() {
+      // 头部：左 action（选择态才有 Close）+ 标题 + 右 action（Checklist / SelectAll）。
+      // 上游 GroupManageBottomSheet.kt:123-168。
       Row() {
-        Text('分组管理').fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-        Stack({ alignContent: Alignment.Center }) {
-          AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
-        }.width(40).height(40).onClick(() => this.onClose())
-        // 上游取 RuleEditSheet.kt:151 close
-        .accessibilityText(Strings.get('close'))
+        if (this.inSelectionMode) {
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'profileClose', glyphSize: 20, tint: this.themeColorTextSecondary })
+          }.width(56).height(40)
+            .onClick(() => this.exitSelection())
+            .accessibilityText(Strings.get('cancel'))
+        } else {
+          Blank().width(56)
+        }
+        Text(this.inSelectionMode ? Strings.format('selected_count', [this.selectedGroups.size]) : Strings.get('group_manage'))
+          .fontSize(HEADLINE_SMALL).fontWeight(FontWeight.Medium).fontColor(this.themeColorTextPrimary)
+          .textAlign(TextAlign.Center).layoutWeight(1).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.inSelectionMode) {
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'selectAll', glyphSize: 20, tint: this.themeColorAccent })
+          }.width(56).height(40)
+            .onClick(() => this.toggleSelectAll())
+            .accessibilityText(this.selectedGroups.size === this.customGroups().length && this.customGroups().length > 0
+              ? Strings.get('deselect_all') : Strings.get('select_all'))
+        } else if (this.customGroups().length > 0) {
+          Stack({ alignContent: Alignment.Center }) {
+            AppGlyph({ name: 'list', glyphSize: 20, tint: this.themeColorAccent })
+          }.width(56).height(40)
+            .onClick(() => { this.inSelectionMode = true; })
+            .accessibilityText(Strings.get('selection_mode'))
+        } else {
+          Blank().width(56)
+        }
       }.width('100%').padding({ left: 18, right: 12, top: 14, bottom: 12 })
       Scroll() {
         Column() {
           ForEach(this.customGroups(), (group: string) => {
             Column() {
               Row() {
-                Text(group).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary).layoutWeight(1)
-                AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ right: 18 })
-                  .onClick(() => {
-                    if (this.groupEditing === group) {
-                      this.cancelEditing();
-                    } else {
-                      this.groupEditing = group;
-                      this.groupInput = group;
-                    }
-                  })
-                  .accessibilityText(Strings.get('edit'))
-                AppGlyph({ name: 'delete', glyphSize: 18, tint: '#D99AA5' })
-                  .onClick(() => this.removeGroup(group))
-                  .accessibilityText(Strings.get('delete'))
+                if (this.inSelectionMode) {
+                  // 选择态行首是 M3 Checkbox（上游 AppCheckbox），行尾不再出编辑/删除。
+                  Row().width(20).height(20).borderRadius(2)
+                    .border({ width: this.selectedGroups.has(group) ? 0 : 2, color: this.themeColorTextSecondary })
+                    .backgroundColor(this.selectedGroups.has(group) ? this.themeColorAccent : Color.Transparent)
+                    .margin({ right: 12 })
+                  if (this.selectedGroups.has(group)) {
+                    AppGlyph({ name: 'profileCheck', glyphSize: 14, tint: this.themeColorOnPrimary })
+                      .margin({ right: -26, left: 3 })
+                  }
+                }
+                Text(group).fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                if (!this.inSelectionMode) {
+                  AppGlyph({ name: 'edit', glyphSize: 18, tint: this.themeColorAccent }).margin({ right: 18 })
+                    .onClick(() => {
+                      if (this.groupEditing === group) {
+                        this.cancelEditing();
+                      } else {
+                        this.groupEditing = group;
+                        this.groupInput = group;
+                      }
+                    })
+                    .accessibilityText(Strings.get('edit'))
+                  AppGlyph({ name: 'delete', glyphSize: 18, tint: '#D99AA5' })
+                    .onClick(() => this.confirmDeleteGroup(group))
+                    .accessibilityText(Strings.get('delete'))
+                }
               }.width('100%')
-              if (this.groupEditing === group) {
+              if (!this.inSelectionMode && this.groupEditing === group) {
                 Row() {
                   TextInput({ placeholder: '输入新的分组名称', text: this.groupInput })
                     .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
@@ -3690,9 +3810,46 @@ export struct ReplaceRuleGroupSheet {
                     .onClick(() => this.submitRename())
                 }.width('100%')
               }
-            }.width('100%').padding({ left: 16, right: 16, top: 13, bottom: 13 })
-              .backgroundColor('#22232A').borderRadius(12).margin({ bottom: 7 })
+            }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 16, right: 16, top: 13, bottom: 13 })
+              .backgroundColor(this.inSelectionMode && this.selectedGroups.has(group)
+                ? this.themeColorSecondaryContainer : '#22232A')
+              .borderRadius(12).margin({ bottom: 7 })
+              .onClick(() => {
+                if (!this.inSelectionMode) { return; }
+                this.toggleSelect(group);
+              })
+              .gesture(LongPressGesture().onAction(() => {
+                if (!this.inSelectionMode) {
+                  this.inSelectionMode = true;
+                  this.selectedGroups = new Set<string>([group]);
+                }
+              }))
           }, (group: string) => group)
+          // 选择态底部：全选/全不选 + 删除所选（上游 GroupManageBottomSheet.kt:209-249）。
+          if (this.inSelectionMode) {
+            Row({ space: 8 }) {
+              Row() {
+                AppGlyph({ name: 'selectAll', glyphSize: 18, tint: this.themeColorAccent })
+                Text(this.selectedGroups.size === this.customGroups().length && this.customGroups().length > 0 ? '全不选' : '全选')
+                  .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).margin({ left: 4 })
+              }.layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
+                .border({ width: 1, color: this.themeColorOutlineVariant }).borderRadius(20)
+                .onClick(() => this.toggleSelectAll())
+              Row() {
+                AppGlyph({ name: 'delete', glyphSize: 18, tint: this.selectedGroups.size > 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary })
+                Text(this.selectedGroups.size > 0 ? `删除所选 (${this.selectedGroups.size})` : Strings.get('del_select'))
+                  .fontSize(LABEL_LARGE)
+                  .fontColor(this.selectedGroups.size > 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary)
+                  .margin({ left: 4 })
+              }.layoutWeight(1).height(40).justifyContent(FlexAlign.Center)
+                .backgroundColor(this.selectedGroups.size > 0 ? this.themeColorSecondaryContainer : Color.Transparent)
+                .borderRadius(20)
+                .onClick(() => {
+                  if (this.selectedGroups.size === 0) { return; }
+                  this.confirmDeleteGroups();
+                })
+            }.width('100%').margin({ top: 8 })
+          }
         }.width('100%').padding({ left: 16, right: 16, bottom: 10 })
       }.edgeEffect(EdgeEffect.None).layoutWeight(1).scrollBar(BarState.Off)
     }.width('100%').height('100%').backgroundColor('#17181E')
