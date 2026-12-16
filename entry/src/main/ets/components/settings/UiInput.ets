@@ -91,7 +91,7 @@ export struct UiInput {
 
           Row() {
             // 「默认」= 填回默认值，不收起、不回调（上游 ConfirmDismissButtonsRow 的 onDismiss）。
-            Text('默认')
+            Text(Strings.get('text_default'))
               .fontSize(LABEL_LARGE)
               .fontColor(this.themeColorTextSecondary)
               .onClick(() => {
