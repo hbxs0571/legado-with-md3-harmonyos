@@ -253,24 +253,24 @@ export struct ReaderAloudSettingsPage {
   }
 }
 
-/** MediumTonalButton 近似：玻璃底 + onSurface 图标（上游 tonal 用 secondaryContainer）。 */
+/** MediumTonalButton 近似：玻璃底（上游 tonal 实色 surfaceContainerLow，本地沿用玻璃风格未改） + onSurfaceVariant 图标（对齐上游 SeriesIconButton.kt:78 contentColor 默认值）。 */
 @Component
 struct AloudTonalIcon {
   @StorageProp('themeColorSurfaceElevated') themeColorSurfaceElevated: string = '#FFFFFF';
-  @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
+  @StorageProp('themeColorOnSurfaceVariant') themeColorOnSurfaceVariant: string = '#4A4C55';
   @Prop icon: string = 'reader_play';
   onAction: () => void = () => {};
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
       if (this.icon === 'previous') {
-        Image($r('app.media.app_previous')).width(20).height(20).fillColor(this.themeColorTextPrimary)
+        Image($r('app.media.app_previous')).width(20).height(20).fillColor(this.themeColorOnSurfaceVariant)
       } else if (this.icon === 'pause') {
-        Image($r('app.media.reader_pause')).width(20).height(20).fillColor(this.themeColorTextPrimary)
+        Image($r('app.media.reader_pause')).width(20).height(20).fillColor(this.themeColorOnSurfaceVariant)
       } else if (this.icon === 'stop') {
-        Image($r('app.media.app_stop_square')).width(20).height(20).fillColor(this.themeColorTextPrimary)
+        Image($r('app.media.app_stop_square')).width(20).height(20).fillColor(this.themeColorOnSurfaceVariant)
       } else {
-        Image($r('app.media.reader_play')).width(20).height(20).fillColor(this.themeColorTextPrimary)
+        Image($r('app.media.reader_play')).width(20).height(20).fillColor(this.themeColorOnSurfaceVariant)
       }
     }
     .layoutWeight(1).height(48)
