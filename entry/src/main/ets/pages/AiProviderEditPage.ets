@@ -41,8 +41,10 @@ const PROTOCOL_LABELS: string[] = [
   'OpenAI Chat Completions', 'OpenAI Responses', 'Anthropic Messages'
 ];
 
-/** 上游 `R.string.ai_custom_provider`：预设下拉的第一项。 */
-const LABEL_CUSTOM_PROVIDER: string = '自定义供应商';
+/** 上游 `R.string.ai_custom_provider`：预设下拉的第一项；运行时取值，避免模块级常量早于 AppContext 初始化。 */
+function customProviderLabel(): string {
+  return Strings.get('ai_custom_provider');
+}
 
 /** 上游 `formatTokenLimit`（`AiModelEditScreen.kt:252-259`）：0 / 整 M / 整 K / 原值。 */
 function formatTokenLimit(value: number): string {
@@ -83,7 +85,7 @@ function reasoningLabel(level: string): string {
     return Strings.get('ai_reasoning_level_low');
   }
   if (level === AI_REASONING_MEDIUM) {
-    return '中';
+    return Strings.get('ai_reasoning_level_medium');
   }
   if (level === AI_REASONING_HIGH) {
     return Strings.get('ai_reasoning_level_high');
@@ -230,7 +232,7 @@ export struct AiProviderEditPage {
   /** 上游 `providerPresetEntries` 的标签侧。 */
   private presetLabel(value: string): string {
     if (value.length === 0) {
-      return LABEL_CUSTOM_PROVIDER;
+      return customProviderLabel();
     }
     const presets: AiProviderPresetUi[] = this.uiState.providerPresets;
     for (let index = 0; index < presets.length; index++) {
@@ -239,7 +241,7 @@ export struct AiProviderEditPage {
         return preset.name;
       }
     }
-    return LABEL_CUSTOM_PROVIDER;
+    return customProviderLabel();
   }
 
   /** 上游 `state.customHeaders.count { it.name.isNotBlank() }`。 */
@@ -376,7 +378,7 @@ export struct AiProviderEditPage {
         .onChange((text: string) => {
           this.dispatch(aiProviderEditIntentUpdateEditingMaxOutputTokens(text));
         });
-      TextInput({ text: this.editingModel().temperature, placeholder: '温度' })
+      TextInput({ text: this.editingModel().temperature, placeholder: Strings.get('ai_temperature') })
         .fontSize(LABEL_MEDIUM).width('100%')
         .backgroundColor(this.themeColorSurfaceSecondary).borderRadius(8).margin({ bottom: 8 })
         .onChange((text: string) => {
@@ -439,7 +441,7 @@ export struct AiProviderEditPage {
 
         Scroll(this.settingsScroller) {
           Column() {
-            UiSection({ title: '供应商' }) {
+            UiSection({ title: Strings.get('ai_provider') }) {
               UiInput({
                 title: Strings.get('ai_provider_name'),
                 value: this.uiState.providerName,
@@ -466,14 +468,14 @@ export struct AiProviderEditPage {
                 }
               })
               UiInput({
-                title: '基础 URL',
+                title: Strings.get('ai_base_url'),
                 value: this.uiState.baseUrl,
                 onConfirm: (text: string) => {
                   this.dispatch(aiProviderEditIntentUpdateBaseUrl(text));
                 }
               })
               UiAction({
-                title: 'API Key',
+                title: Strings.get('ai_api_key'),
                 detail: Strings.get('ai_api_key_summary'),
                 onSelect: () => {
                   this.apiKeyDraft = this.uiState.apiKey;
@@ -483,7 +485,7 @@ export struct AiProviderEditPage {
               })
               UiAction({
                 showDivider: false,
-                title: this.uiState.isTesting ? '测试连接...' : Strings.get('ai_test_connection'),
+                title: this.uiState.isTesting ? `${Strings.get('ai_test_connection')}...` : Strings.get('ai_test_connection'),
                 onSelect: () => {
                   if (!this.uiState.isTesting && !this.uiState.isSaving && !this.uiState.isFetchingModels) {
                     this.dispatch(aiProviderEditIntentTestConnection());
@@ -515,7 +517,7 @@ export struct AiProviderEditPage {
               })
             }
 
-            UiSection({ title: '高级' }) {
+            UiSection({ title: Strings.get('ai_advanced') }) {
               UiInput({
                 title: Strings.get('ai_models_url'),
                 detail: Strings.get('ai_models_url_summary'),
@@ -561,9 +563,9 @@ export struct AiProviderEditPage {
 
       if (this.apiKeyDialogVisible) {
         AppAlertDialog({
-          title: 'API Key',
-          confirmText: '确认',
-          dismissText: '取消',
+          title: Strings.get('ai_api_key'),
+          confirmText: Strings.get('ok'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             this.dispatch(aiProviderEditIntentUpdateApiKey(this.apiKeyDraft));
             this.apiKeyDialogVisible = false;
@@ -577,7 +579,7 @@ export struct AiProviderEditPage {
         AppAlertDialog({
           title: Strings.get('ai_model_edit'),
           confirmText: Strings.get('ai_save_model'),
-          dismissText: '取消',
+          dismissText: Strings.get('cancel'),
           onConfirm: () => { this.dispatch(aiProviderEditIntentSaveEditingModel()); },
           onDismiss: () => { this.dispatch(aiProviderEditIntentDismissModelEditor()); },
           content: () => { this.ModelEditorContent() }
@@ -588,8 +590,8 @@ export struct AiProviderEditPage {
         AppAlertDialog({
           title: Strings.get('ai_delete_provider'),
           text: Strings.get('ai_delete_provider_confirm'),
-          confirmText: '删除',
-          dismissText: '取消',
+          confirmText: Strings.get('delete'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             this.deleteProviderDialogVisible = false;
             this.dispatch(aiProviderEditIntentDeleteProvider());
@@ -602,8 +604,8 @@ export struct AiProviderEditPage {
         AppAlertDialog({
           title: Strings.get('ai_delete_model'),
           text: Strings.get('ai_delete_model_confirm'),
-          confirmText: '删除',
-          dismissText: '取消',
+          confirmText: Strings.get('delete'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             const target: string = this.deleteModelId;
             this.deleteModelId = '';
@@ -616,8 +618,8 @@ export struct AiProviderEditPage {
       if (this.headersDialogVisible) {
         AppAlertDialog({
           title: Strings.get('ai_custom_headers'),
-          confirmText: '确认',
-          dismissText: '取消',
+          confirmText: Strings.get('ok'),
+          dismissText: Strings.get('cancel'),
           onConfirm: () => {
             const rows: AiProviderHeaderUi[] = [];
             for (let index = 0; index < this.headerDraft.length; index++) {

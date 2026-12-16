@@ -187,7 +187,7 @@ export struct AppAiSettingsPage {
                   }.layoutWeight(1).alignItems(HorizontalAlign.Start)
                   if (model.isCurrent) {
                     // 上游 `TextCard(text = ai_current)`：当前模型带一枚「当前」标签。
-                    Text('当前').fontSize(LABEL_SMALL).fontColor(this.themeColorAccent)
+                    Text(Strings.get('ai_current')).fontSize(LABEL_SMALL).fontColor(this.themeColorAccent)
                       .backgroundColor(this.themeColorSurfaceTertiary)
                       .borderRadius(8).padding({ left: 8, right: 8, top: 3, bottom: 3 })
                   }
@@ -207,7 +207,7 @@ export struct AppAiSettingsPage {
 
       Scroll(this.settingsScroller) {
         Column() {
-          UiSection({ title: '供应商' }) {
+          UiSection({ title: Strings.get('ai_provider_database') }) {
             ForEach(this.providerRows(), (provider: AiProviderRow) => {
               UiAction({
                 title: provider.providerName,
@@ -223,7 +223,7 @@ export struct AppAiSettingsPage {
             })
           }
 
-          UiSection({ title: '模型' }) {
+          UiSection({ title: Strings.get('ai_model_database') }) {
             UiAction({
               showDivider: false,
               title: Strings.get('ai_current_model'),
@@ -234,10 +234,10 @@ export struct AppAiSettingsPage {
 
           UiSection({ title: Strings.get('ai_tasks') }) {
             UiAction({ title: Strings.get('translation_config'), onSelect: () => this.onOpenTranslation() })
-            UiAction({ title: '章节梗概', onSelect: () => this.onOpenAiSummary() })
+            UiAction({ title: Strings.get('ai_chapter_summary'), onSelect: () => this.onOpenAiSummary() })
             UiAction({
               showDivider: false,
-              title: '提示词设置',
+              title: Strings.get('ai_prompt_config'),
               detail: Strings.get('ai_prompt_config_desc'),
               onSelect: () => this.onOpenAiPrompt()
             })
