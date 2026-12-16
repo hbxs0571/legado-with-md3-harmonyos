@@ -38,6 +38,7 @@ import bookVoiceCastingViewModelTest from './BookVoiceCastingViewModel.test';
 import httpClientTest from './HttpClient.test';
 import effectTest from './Effect.test';
 import uiStateStoreTest from './UiStateStore.test';
+import fakeRepositoryInjectionTest from './FakeRepositoryInjection.test';
 
 export default function testsuite(): void {
   launchSmokeTest();
@@ -79,5 +80,6 @@ export default function testsuite(): void {
   httpClientTest();
   effectTest();
   uiStateStoreTest();
+  fakeRepositoryInjectionTest();
   stringsTest();
 }
