@@ -59,7 +59,9 @@ export class RuleSubImporter {
     let inString = false;
     let escaped = false;
     let start = -1;
-    for (let index = 0; index < text.length; index++) {
+    // 从下标 1 起跳过外层 '['：外层括号若参与 depth 计数，会让所有顶层元素都落在 depth>0，
+    // 直到最外层 ']' 才 push，导致标准数组只被拆成 1 条（上游 GSON.fromJsonArray 逐条解析）。
+    for (let index = 1; index < text.length; index++) {
       const ch = text.charAt(index);
       if (inString) {
         if (escaped) {
