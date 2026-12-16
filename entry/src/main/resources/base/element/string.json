@@ -497,6 +497,10 @@
       "value": "图片"
     },
     {
+      "name": "book_type_file",
+      "value": "文件"
+    },
+    {
       "name": "add_tag",
       "value": "添加标签"
     },

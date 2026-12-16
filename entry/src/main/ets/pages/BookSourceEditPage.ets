@@ -57,8 +57,15 @@ import {
 import { BookSourceEditViewModel } from '../viewmodel/BookSourceEditViewModel';
 import { Strings } from '../lib/Strings';
 
-/** 类型下拉四档，对齐上游 book_type 数组（values-zh-rCN/strings.xml:821 起）。 */
-const SOURCE_TYPES: string[] = ['文本', '音频', '图片', '文件'];
+/** 类型下拉四档，对齐上游 R.array.book_type（values-zh-rCN/arrays.xml:3-8：文本/音频/图片/文件）。 */
+function sourceTypes(): string[] {
+  return [
+    Strings.get('book_type_text'),
+    Strings.get('book_type_audio'),
+    Strings.get('book_type_image'),
+    Strings.get('book_type_file')
+  ];
+}
 
 /**
  * 选项格标题：上游 BookSourceEditScreen.kt:254-319 的六格文案（类型格另取 SOURCE_TYPES）。
@@ -71,10 +78,10 @@ const SOURCE_TYPES: string[] = ['文本', '音频', '图片', '文件'];
 function optionTitles(): Record<string, string> {
   return {
     'sourceType': '',
-    'enabled': '启用',
-    'explore': '发现',
-    'cookieJar': 'CookieJar',
-    'eventListener': 'EventListener',
+    'enabled': Strings.get('is_enable'),
+    'explore': Strings.get('discovery'),
+    'cookieJar': Strings.get('auto_save_cookie'),
+    'eventListener': Strings.get('is_event_listener'),
     'customButton': Strings.get('custom_button')
   };
 }
@@ -84,18 +91,20 @@ function optionTitles(): Record<string, string> {
 // copy_source 拷贝源 / paste_source 粘贴源 / set_source_variable 设置源变量 /
 // str_share 字符串分享 / log 日志 / help 帮助。
 // 直接用 UiMenuItem（而不是另立同形 interface）：ArkTS 不支持结构类型互传。
-const MORE_ITEMS: UiMenuItem[] = [
-  { key: 'login', title: '登录' },
-  { key: 'search', title: '搜索' },
-  { key: 'clear_cookie', title: '清除 Cookie' },
-  { key: 'autocomplete', title: '自动补全' },
-  { key: 'copy', title: '拷贝源' },
-  { key: 'paste', title: '粘贴源' },
-  { key: 'variables', title: '设置源变量' },
-  { key: 'share', title: '字符串分享' },
-  { key: 'log', title: '日志' },
-  { key: 'help', title: '帮助' }
-];
+function moreItems(): UiMenuItem[] {
+  return [
+    { key: 'login', title: Strings.get('login') },
+    { key: 'search', title: Strings.get('search') },
+    { key: 'clear_cookie', title: Strings.get('cookie') },
+    { key: 'autocomplete', title: Strings.get('auto_complete') },
+    { key: 'copy', title: Strings.get('copy_source') },
+    { key: 'paste', title: Strings.get('paste_source') },
+    { key: 'variables', title: Strings.get('set_source_variable') },
+    { key: 'share', title: Strings.get('str_share') },
+    { key: 'log', title: Strings.get('log') },
+    { key: 'help', title: Strings.get('help') }
+  ];
+}
 
 @Entry
 @Component
@@ -390,8 +399,9 @@ export struct BookSourceEditPage {
   /** 溢出菜单的动作列表；「自动补全」带当前勾选态（上游 isSelected = state.autoComplete）。 */
   private moreMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
-    for (let i = 0; i < MORE_ITEMS.length; i++) {
-      const item = MORE_ITEMS[i];
+    const templates = moreItems();
+    for (let i = 0; i < templates.length; i++) {
+      const item = templates[i];
       items.push({
         key: item.key,
         title: item.title,
@@ -433,8 +443,9 @@ export struct BookSourceEditPage {
   /** 类型下拉菜单项：对齐上游 RoundDropdownMenu 的四档，选中项打勾。 */
   private sourceTypeMenuItems(): UiMenuItem[] {
     const items: UiMenuItem[] = [];
-    for (let i = 0; i < SOURCE_TYPES.length; i++) {
-      items.push({ key: String(i), title: SOURCE_TYPES[i], selected: this.uiState.bookSourceType === i });
+    const types = sourceTypes();
+    for (let i = 0; i < types.length; i++) {
+      items.push({ key: String(i), title: types[i], selected: this.uiState.bookSourceType === i });
     }
     return items;
   }
@@ -503,14 +514,14 @@ export struct BookSourceEditPage {
    */
   private optionTitle(kind: string): string {
     if (kind === 'sourceType') {
-      return SOURCE_TYPES[this.uiState.bookSourceType];
+      return sourceTypes()[this.uiState.bookSourceType];
     }
     return optionTitles()[kind];
   }
 
   private optionSubtitle(kind: string): string {
     // 上游类型格把当前类型名同时当副标题（BookSourceEditScreen.kt:262）。
-    return kind === 'sourceType' ? SOURCE_TYPES[this.uiState.bookSourceType] : '';
+    return kind === 'sourceType' ? sourceTypes()[this.uiState.bookSourceType] : '';
   }
 
   private optionChecked(kind: string): boolean {
@@ -692,7 +703,7 @@ export struct BookSourceEditPage {
           // 右下保存 FAB：上游 AppFloatingActionButton(onClick = onIntent(Save))。
           AppFab({
             icon: 'profileSave',
-            fabAccessibilityText: '保存',
+            fabAccessibilityText: Strings.get('action_save'),
             onFabClick: () => { this.dispatch(bookSourceEditIntentSave()); }
           })
           .margin({ right: 16, bottom: 16 })

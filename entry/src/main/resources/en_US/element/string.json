@@ -497,6 +497,10 @@
       "value": "Image"
     },
     {
+      "name": "book_type_file",
+      "value": "File"
+    },
+    {
       "name": "add_tag",
       "value": "Add Tag"
     },
