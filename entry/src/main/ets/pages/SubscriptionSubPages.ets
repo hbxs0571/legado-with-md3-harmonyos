@@ -78,6 +78,10 @@ import { RuleSubViewModel } from '../viewmodel/RuleSubViewModel';
 import { RssSourceViewModel } from '../viewmodel/RssSourceViewModel';
 import { ImportRssSourceViewModel } from '../viewmodel/ImportRssSourceViewModel';
 import { ImportReplaceRuleViewModel } from '../viewmodel/ImportReplaceRuleViewModel';
+import { ImportThemeViewModel } from '../viewmodel/ImportThemeViewModel';
+import { ImportDictRuleViewModel } from '../viewmodel/ImportDictRuleViewModel';
+import { ImportTxtTocRuleViewModel } from '../viewmodel/ImportTxtTocRuleViewModel';
+import { ImportHttpTtsViewModel } from '../viewmodel/ImportHttpTtsViewModel';
 import { OnLineImportViewModel, OnLineImportEffect, OnLineImportEffectKind } from '../viewmodel/OnLineImportViewModel';
 import { AssociationDetectViewModel } from '../viewmodel/AssociationDetectViewModel';
 import { AssociationRuleType } from '../viewmodel/BaseAssociationViewModel';
@@ -87,6 +91,14 @@ import { Strings } from '../lib/Strings';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const SUB_PAGES_MENU_WIDTH: number = 260;
+
+/**
+ * 共用 `ImportRulesPanel` 的六个导入容器。
+ * 上游 `OnLineImportActivity.importJson` 把这六类都弹成 `ImportXxxDialog`，
+ * 本地统一收进本页的 import 弹层，按 `importKind` 回投到对应容器。
+ */
+type BoundImportModel = ImportRssSourceViewModel | ImportReplaceRuleViewModel
+  | ImportThemeViewModel | ImportDictRuleViewModel | ImportTxtTocRuleViewModel | ImportHttpTtsViewModel;
 
 /** 上游 `EmptyMessage.kt` 的 `faces` 默认值（七个颜文字，一字不改）。 */
 const SUBSCRIPTION_EMPTY_FACES: string[] = [
@@ -149,6 +161,10 @@ export struct SubscriptionRulesPage {
   private model: RuleSubViewModel | undefined = undefined;
   private rssImportModel: ImportRssSourceViewModel | undefined = undefined;
   private replaceImportModel: ImportReplaceRuleViewModel | undefined = undefined;
+  private themeImportModel: ImportThemeViewModel | undefined = undefined;
+  private dictImportModel: ImportDictRuleViewModel | undefined = undefined;
+  private txtTocImportModel: ImportTxtTocRuleViewModel | undefined = undefined;
+  private httpTtsImportModel: ImportHttpTtsViewModel | undefined = undefined;
   private onlineImportModel: OnLineImportViewModel | undefined = undefined;
   private detectModel: AssociationDetectViewModel | undefined = undefined;
   private listScroller: Scroller = new Scroller();
@@ -169,6 +185,22 @@ export struct SubscriptionRulesPage {
     if (this.replaceImportModel !== undefined) {
       this.replaceImportModel.dispose();
       this.replaceImportModel = undefined;
+    }
+    if (this.themeImportModel !== undefined) {
+      this.themeImportModel.dispose();
+      this.themeImportModel = undefined;
+    }
+    if (this.dictImportModel !== undefined) {
+      this.dictImportModel.dispose();
+      this.dictImportModel = undefined;
+    }
+    if (this.txtTocImportModel !== undefined) {
+      this.txtTocImportModel.dispose();
+      this.txtTocImportModel = undefined;
+    }
+    if (this.httpTtsImportModel !== undefined) {
+      this.httpTtsImportModel.dispose();
+      this.httpTtsImportModel = undefined;
     }
     if (this.onlineImportModel !== undefined) {
       this.onlineImportModel.dispose();
@@ -270,7 +302,7 @@ export struct SubscriptionRulesPage {
     return this.getUIContext().getHostContext();
   }
 
-  private bindImportState(model: ImportRssSourceViewModel | ImportReplaceRuleViewModel): void {
+  private bindImportState(model: BoundImportModel): void {
     model.bindStateSink((state: ImportRulesUiStateModel): void => {
       this.importState = state.clone();
     });
@@ -321,6 +353,77 @@ export struct SubscriptionRulesPage {
     this.importTitle = Strings.get('import_replace_rule');
     this.sheetMode = 'import';
     this.replaceImportModel.import(context, url);
+  }
+
+  /**
+   * 上游 `showDialogFragment(ImportThemeDialog(url))`。
+   * 用长期存活的容器实例（而非 new 临时对象），保证 `importSource` 的异步回读能回到面板。
+   */
+  private startThemeImport(url: string): void {
+    const context = this.importContext();
+    if (context === undefined) {
+      return;
+    }
+    if (this.themeImportModel === undefined) {
+      const model = new ImportThemeViewModel();
+      this.bindImportState(model);
+      this.themeImportModel = model;
+    }
+    this.importKind = 'theme';
+    this.importTitle = Strings.get('import_theme');
+    this.sheetMode = 'import';
+    this.themeImportModel.importSource(context, url);
+  }
+
+  /** 上游 `showDialogFragment(ImportDictRuleDialog(url))`。 */
+  private startDictImport(url: string): void {
+    const context = this.importContext();
+    if (context === undefined) {
+      return;
+    }
+    if (this.dictImportModel === undefined) {
+      const model = new ImportDictRuleViewModel(appContainer().dictRule);
+      this.bindImportState(model);
+      this.dictImportModel = model;
+    }
+    this.importKind = 'dict';
+    this.importTitle = Strings.get('import_dict_rule');
+    this.sheetMode = 'import';
+    this.dictImportModel.importSource(context, url);
+  }
+
+  /** 上游 `showDialogFragment(ImportTxtTocRuleDialog(url))`。 */
+  private startTxtTocImport(url: string): void {
+    const context = this.importContext();
+    if (context === undefined) {
+      return;
+    }
+    if (this.txtTocImportModel === undefined) {
+      const model = new ImportTxtTocRuleViewModel(appContainer().txtTocRule);
+      this.bindImportState(model);
+      this.txtTocImportModel = model;
+    }
+    this.importKind = 'txtToc';
+    this.importTitle = Strings.get('import_txt_toc_rule');
+    this.sheetMode = 'import';
+    this.txtTocImportModel.importSource(context, url);
+  }
+
+  /** 上游 `showDialogFragment(ImportHttpTtsDialog(url))`。 */
+  private startHttpTtsImport(url: string): void {
+    const context = this.importContext();
+    if (context === undefined) {
+      return;
+    }
+    if (this.httpTtsImportModel === undefined) {
+      const model = new ImportHttpTtsViewModel(appContainer().httpTts);
+      this.bindImportState(model);
+      this.httpTtsImportModel = model;
+    }
+    this.importKind = 'httpTts';
+    this.importTitle = Strings.get('import_tts');
+    this.sheetMode = 'import';
+    this.httpTtsImportModel.importSource(context, url);
   }
 
   /**
@@ -384,17 +487,44 @@ export struct SubscriptionRulesPage {
       this.startReplaceImport(uri);
       return;
     }
-    // 主题 / 词典 / TXT 目录 / HTTP TTS 不在这条入口的分派表里，如实告知。
-    this.onMessage(`识别为 ${result.type}，请在对应的规则页导入`);
+    // 上游 `OnLineImportActivity.importJson` 的七类分派：书源/订阅源/替换规则已在上面，
+    // 这里补齐主题/词典/TXT 目录/HTTP TTS 四类（对应四个 ImportXxxDialog）。
+    if (result.type === AssociationRuleType.THEME) {
+      this.startThemeImport(uri);
+      return;
+    }
+    if (result.type === AssociationRuleType.DICT_RULE) {
+      this.startDictImport(uri);
+      return;
+    }
+    if (result.type === AssociationRuleType.TXT_RULE) {
+      this.startTxtTocImport(uri);
+      return;
+    }
+    if (result.type === AssociationRuleType.HTTP_TTS) {
+      this.startHttpTtsImport(uri);
+      return;
+    }
+    this.onMessage(Strings.get('wrong_format'));
   }
 
   private onImportPanelIntent(intent: ImportRulesIntent): void {
-    if (this.importKind === 'rss' && this.rssImportModel !== undefined) {
-      this.rssImportModel.onIntent(intent);
-      return;
+    let model: BoundImportModel | undefined = undefined;
+    if (this.importKind === 'rss') {
+      model = this.rssImportModel;
+    } else if (this.importKind === 'replace') {
+      model = this.replaceImportModel;
+    } else if (this.importKind === 'theme') {
+      model = this.themeImportModel;
+    } else if (this.importKind === 'dict') {
+      model = this.dictImportModel;
+    } else if (this.importKind === 'txtToc') {
+      model = this.txtTocImportModel;
+    } else if (this.importKind === 'httpTts') {
+      model = this.httpTtsImportModel;
     }
-    if (this.importKind === 'replace' && this.replaceImportModel !== undefined) {
-      this.replaceImportModel.onIntent(intent);
+    if (model !== undefined) {
+      model.onIntent(intent);
     }
   }
 
