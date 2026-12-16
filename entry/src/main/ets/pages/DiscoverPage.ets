@@ -16,9 +16,9 @@
 // 三个偏好键逐字照上游 `constant/PreferKey.kt:74-76`：
 // `exploreMainContent`（模式）、`exploreMainSourceUrl`（选中源）、`exploreMainKind`（源→分类键映射）。
 //
-// 与上游的两处结构差异（都是 ArkTS 没有对应物，不是简化）：
-//   - 上游用 `ViewModel + StateFlow` 承载状态，本地用 `@State` + `ExploreMainSettings`（纯函数层）；
+// 与上游的一处结构差异（ArkTS 没有对应物，不是简化）：
 //   - 上游 `HorizontalPager` → 本地 `Swiper`（`ArkUI` 的分页容器，`onChange` 对应 `settledPage`）。
+// 状态层已对齐上游：`ExploreMainViewModel` 承载 8 项 UI 状态，页面 `@State` 只作视图镜像。
 import { AppGlyph } from '../components/AppGlyph';
 import { AppTabRow } from '../components/AppTabRow';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
@@ -49,12 +49,7 @@ import {
   ExploreKindParser,
   ExploreKindSpan
 } from '../bookSource/ExploreKind';
-import {
-  ExploreMainSettings,
-  ExploreKindLoadResult,
-  ExploreMainPreferences,
-  ExploreMainSourceItem
-} from '../data/model/ExploreMainSettings';
+import { ExploreMainSettings } from '../data/model/ExploreMainSettings';
 import {
   EXPLORE_GRID_COUNT_MAX,
   EXPLORE_GRID_COUNT_MIN,
@@ -74,6 +69,18 @@ import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverS
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+import { Context } from '@kit.AbilityKit';
+import { ExploreMainViewModel } from '../viewmodel/ExploreMainViewModel';
+import {
+  ExploreMainEffect,
+  ExploreMainEffectKind,
+  ExploreMainIntent,
+  ExploreMainUiStateModel,
+  exploreMainIntentRetryKinds,
+  exploreMainIntentSelectKind,
+  exploreMainIntentSelectSource,
+  exploreMainIntentShowContent
+} from '../domain/contract/ExploreMainContract';
 
 /** 分类条目占的列数上限，对齐上游 `calculateExploreKindRows(kinds, 6)`。 */
 const KIND_MAX_SPAN: number = 6;
@@ -497,16 +504,14 @@ export struct DiscoverPage {
   @State layoutRevision: number = 0;
 
   private pagerController: SwiperController = new SwiperController();
-  /** 上游 `selectedSourceUrlOverride`：本次会话的手动选择，优先于持久化值。 */
-  private sourceUrlOverride: string = '';
-  /** 上游 `kindSelections`：源 URL → 分类键。 */
-  private kindSelections: Map<string, string> = new Map<string, string>();
-  /** 上游 `loadedSourceUrl`：已加载过分类的源，避免重复拉。 */
-  private loadedKindsSourceUrl: string = '';
-  /** 上游 `kindsGeneration`：切源时自增，回来对不上就丢弃。 */
-  private kindsGeneration: number = 0;
-  /** 上游 `kindsJob?.cancel()`：本地用一个递增代次表达取消。 */
+  /** 横屏判定：影响探索结果页的列数（上游 `LocalConfiguration.screenWidthDp` 分支）。 */
   private landscape: boolean = false;
+
+  /** 状态容器：对齐上游 `ExploreMainViewModel`，页面 8 项 @State 只作视图镜像。 */
+  private readonly vm: ExploreMainViewModel = new ExploreMainViewModel();
+  /** 上次灌进镜像的分类，用来判断要不要恢复页位置（VM 侧不发 LaunchedEffect）。 */
+  private lastVmKinds: ExploreKind[] = [];
+  private lastVmKindKey: string = '';
 
   /**
    * 返回键登记：上游两个面板都是 `AppModalBottomSheet`，其
@@ -544,6 +549,16 @@ export struct DiscoverPage {
         this.activeSheet = DiscoverSheet.NONE;
       }
     };
+    // 上游 `collectAsStateWithLifecycle`：VM 回推状态与切源清分类 Effect。
+    this.vm.bindStateSink((state: ExploreMainUiStateModel): void => {
+      this.applyVmState(state);
+    });
+    this.vm.bindEffectSink((effect: ExploreMainEffect): void => {
+      if (effect.kind === ExploreMainEffectKind.ClearCategory) {
+        this.currentPage = 0;
+        this.pagerController.changeIndex(0);
+      }
+    });
     void this.bootstrap();
   }
 
@@ -556,6 +571,27 @@ export struct DiscoverPage {
       this.sheetRegistered = false;
       popReaderSheetDismiss(this.sheetDismissRef);
     }
+    this.vm.dispose();
+  }
+
+  /** 把 VM 快照灌回视图镜像；分类到手且选中键变化时恢复页位置。 */
+  private applyVmState(state: ExploreMainUiStateModel): void {
+    const kindsChanged: boolean = state.kinds !== this.lastVmKinds;
+    const keyChanged: boolean = state.selectedKindKey !== this.lastVmKindKey;
+    this.ready = state.ready;
+    this.showContent = state.showContent;
+    this.allSources = ExploreCoordinator.getLocalExploreSources();
+    this.selectedSourceUrl = state.selectedSourceUrl;
+    this.selectedKindKey = state.selectedKindKey;
+    this.kinds = state.kinds;
+    this.kindsLoading = state.kindsLoading;
+    this.kindsError = state.kindsError;
+    if ((kindsChanged || keyChanged) && this.kinds.length > 0) {
+      this.restoreKindPage();
+    }
+    this.lastVmKinds = state.kinds;
+    this.lastVmKindKey = state.selectedKindKey;
+    this.rebuildListEntries();
   }
 
   /**
@@ -566,30 +602,8 @@ export struct DiscoverPage {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) { return; }
     await appContainer().bookSource.load(context);
-    // 偏好读不到就按默认值走（上游 DataStore 读失败同样回落默认）。
-    let preferences: ExploreMainPreferences = {
-      showContent: false, savedSourceUrl: '', kindSelections: new Map<string, string>()
-    };
-    try {
-      await appContainer().localPreferences.load(context);
-      preferences = ExploreMainSettings.load();
-    } catch (error) {
-      console.error(`发现主页偏好读取失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-    this.kindSelections = preferences.kindSelections;
-    this.allSources = ExploreCoordinator.getLocalExploreSources();
+    await this.vm.initialize(context);
     this.groups = this.computeGroups();
-    const resolved = ExploreMainSettings.resolveExploreMainSource(
-      this.mainSourceItems(), preferences.savedSourceUrl, this.sourceUrlOverride);
-    this.selectedSourceUrl = resolved;
-    this.selectedKindKey = this.kindSelections.get(resolved) ?? '';
-    this.showContent = preferences.showContent;
-    this.ready = true;
-    this.rebuildListEntries();
-    // 上游 `if (inputs.showContent) loadKinds(selectedSourceUrl)`。
-    if (this.showContent) {
-      await this.loadKinds(this.selectedSourceUrl, false);
-    }
     this.loadLayoutSettings();
   }
 
@@ -603,15 +617,6 @@ export struct DiscoverPage {
     }).catch((): void => {
       // 读失败就用默认值，界面不因此中断。
     });
-  }
-
-  /** 上游 `sources.map { ExploreMainSourceItem(it.url, it.name) }`。 */
-  private mainSourceItems(): ExploreMainSourceItem[] {
-    const items: ExploreMainSourceItem[] = [];
-    for (const source of this.allSources) {
-      items.push({ url: source.bookSourceUrl, name: source.bookSourceName });
-    }
-    return items;
   }
 
   /**
@@ -657,83 +662,37 @@ export struct DiscoverPage {
 
   // ── 上游 `ExploreMainIntent` 的四个分支 ───────────────────────────────────
 
-  /**
-   * 上游 `SelectSource(sourceUrl)`：源不在列表里直接忽略；
-   * 否则记下会话内覆盖值、清分类缓存、重拉分类、落盘。
-   */
-  private async selectSource(sourceUrl: string): Promise<void> {
-    const exists = this.allSources.some((source: BookSource) => source.bookSourceUrl === sourceUrl);
-    if (!exists) { return; }
-    this.sourceUrlOverride = sourceUrl;
-    this.selectedSourceUrl = sourceUrl;
-    this.selectedKindKey = this.kindSelections.get(sourceUrl) ?? '';
-    this.currentPage = 0;
+  /** 统一把上游四支 Intent 交给 VM；VM 回推状态由 `applyVmState` 灌回镜像。 */
+  private sendIntent(intent: ExploreMainIntent): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    this.vm.onIntent(context as Context, intent);
+  }
+
+  /** 上游 `SelectSource(sourceUrl)`：清展开态属纯页面态，留在宿主。 */
+  private selectSource(sourceUrl: string): void {
     this.expandedId = '';
     this.expandedKinds = [];
-    await this.loadKinds(sourceUrl, true);
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await ExploreMainSettings.saveSourceUrl(context, sourceUrl);
+    this.sendIntent(exploreMainIntentSelectSource(sourceUrl));
   }
 
-  /** 上游 `SelectKind(kindKey)`：同键不重复落盘；否则记进映射并落盘。 */
-  private async selectKind(kindKey: string): Promise<void> {
-    const sourceUrl = this.selectedSourceUrl;
-    if (sourceUrl.length === 0) { return; }
-    if (this.kindSelections.get(sourceUrl) === kindKey) { return; }
-    this.kindSelections.set(sourceUrl, kindKey);
-    this.selectedKindKey = kindKey;
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await ExploreMainSettings.saveKindSelections(context, this.kindSelections);
+  /** 上游 `SelectKind(kindKey)`。 */
+  private selectKind(kindKey: string): void {
+    this.sendIntent(exploreMainIntentSelectKind(kindKey));
   }
 
-  /** 上游 `ShowContent(enabled)`：切换模式；进内容模式时确保分类已加载；落盘。 */
-  private async showContentMode(enabled: boolean): Promise<void> {
-    this.showContent = enabled;
-    if (enabled) {
-      await this.loadKinds(this.selectedSourceUrl, false);
-    } else {
-      // 切回列表模式时清掉展开态，避免下次进来残留（上游 `setGroup`/`search` 同样清 `expandedId`）。
+  /** 上游 `ShowContent(enabled)`：切回列表模式清展开态是纯页面态。 */
+  private showContentMode(enabled: boolean): void {
+    if (!enabled) {
       this.expandedId = '';
       this.expandedKinds = [];
     }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await ExploreMainSettings.saveShowContent(context, enabled);
+    this.sendIntent(exploreMainIntentShowContent(enabled));
   }
 
   /** 上游 `RetryKinds` → `loadKinds(selectedSourceUrl, force = true)`。 */
   private retryKinds(): void {
-    void this.loadKinds(this.selectedSourceUrl, true);
-  }
-
-  /**
-   * 上游 `loadKinds(sourceUrl, force)`：
-   * 非强制且已加载过同一个源就直接返回；代次自增 + 清空 + 异步拉取 + 回来校验代次。
-   */
-  private async loadKinds(sourceUrl: string, force: boolean): Promise<void> {
-    if (!force && this.loadedKindsSourceUrl === sourceUrl) { return; }
-    this.loadedKindsSourceUrl = sourceUrl;
-    const generation = ++this.kindsGeneration;
-    this.kinds = [];
-    this.kindsLoading = sourceUrl.length > 0;
-    this.kindsError = '';
-    if (sourceUrl.length === 0) {
-      this.kindsLoading = false;
-      return;
-    }
-    const result: ExploreKindLoadResult = await ExploreMainSettings.loadKinds(sourceUrl);
-    if (generation !== this.kindsGeneration) { return; }
-    this.kindsLoading = false;
-    if (result.error.length > 0) {
-      this.kindsError = result.error;
-      this.kinds = [];
-      return;
-    }
-    this.kinds = result.kinds;
-    // 分类到手后按持久化的键恢复页位置（上游 `LaunchedEffect(kinds, selectedKindKey)`）。
-    this.restoreKindPage();
+    this.sendIntent(exploreMainIntentRetryKinds());
   }
 
   /** 上游 `LaunchedEffect(kinds, state.selectedKindKey)`：找到持久化分类就跳过去。 */
@@ -879,14 +838,9 @@ export struct DiscoverPage {
         this.expandedId = '';
         this.expandedKinds = [];
       }
-      if (this.selectedSourceUrl === sourceUrl) {
-        this.sourceUrlOverride = '';
-        const resolved = ExploreMainSettings.resolveExploreMainSource(
-          this.mainSourceItems(), '', '');
-        this.selectedSourceUrl = resolved;
-        this.kinds = [];
-        this.loadedKindsSourceUrl = '';
-      }
+      // VM 无 DeleteSource 分支：删源后重跑 initialize 刷新 sources 与选中态。
+      // VM 内的 selectedSourceUrlOverride 仍指向被删源，resolve 会因不在列表而自动回落。
+      await this.vm.initialize(context);
       this.onMessage(`已删除书源：${target.bookSourceName}`);
     } catch (error) {
       this.onMessage(`删除书源失败：${error instanceof Error ? error.message : String(error)}`);
