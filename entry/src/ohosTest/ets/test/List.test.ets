@@ -27,6 +27,7 @@ import ruleBasedSpeechSegmenterTest from './RuleBasedSpeechSegmenter.test';
 import aiSpeechAtomizerTest from './AiSpeechAtomizer.test';
 import chapterSpeechRepositoryTest from './ChapterSpeechRepository.test';
 import readerBookmarkImportTest from './ReaderBookmarkImport.test';
+import rssStarChainTest from './RssStarChain.test';
 import rdbBindingTest from './RdbBinding.test';
 import rdbBatchTest from './RdbBatch.test';
 import txtTocRealDataTest from './TxtTocRealData.test';
@@ -69,6 +70,7 @@ export default function testsuite(): void {
   aiSpeechAtomizerTest();
   chapterSpeechRepositoryTest();
   readerBookmarkImportTest();
+  rssStarChainTest();
   rdbBindingTest();
   rdbBatchTest();
   txtTocRealDataTest();

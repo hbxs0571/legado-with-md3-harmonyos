@@ -42,6 +42,15 @@ export class RssStarRepository {
   }
 
   /**
+   * 按复合主键查收藏；对齐上游 `RssFavoriteRepository.find` → `RssStarDao.get`。
+   * 收藏态判定走 rssStars 表，不读缓存（上游直接查库，冷启也准确）。
+   */
+  async find(context: Context, origin: string, link: string): Promise<RssStar | undefined> {
+    const star = await RssStarDao.get(context, origin, link);
+    return star === undefined ? undefined : this.copyRule(star);
+  }
+
+  /**
    * 导出为与上游同形的 JSON 数组。
    *
    * 上游备份走 GSON 序列化整个实体，13 个字段逐键输出、null 不输出；

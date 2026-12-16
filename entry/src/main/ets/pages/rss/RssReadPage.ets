@@ -22,32 +22,22 @@ import { SPACE_12, SPACE_16, SPACE_4, SPACE_8 } from '../../components/UiTokens'
 import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, TITLE_SMALL } from '../../components/typography/TypographyTokens';
 import { CookieStore } from '@legado/sourceengine';
 import { RssArticle } from '../../model/RssArticle';
-import { RssReadRecord } from '../../model/RssReadRecord';
-import { RssSource } from '../../model/RssSource';
-import { RssArticleRepository } from '../../data/repository/RssArticleRepository';
-import { RssReadRecordRepository } from '../../data/repository/RssReadRecordRepository';
-import { RssSourceRepository } from '../../data/repository/RssSourceRepository';
+import { ReadRssViewModel } from '../../viewmodel/ReadRssViewModel';
+import { ReadRssUiState, ReadRssEffect,
+  readRssIntentInit, readRssIntentRefresh, readRssIntentAddFavorite,
+  readRssIntentUpdateRedirectPolicy, readRssIntentOpenUrl } from '../../domain/contract/ReadRssContract';
 import { RssService } from '../../bookSource/RssService';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import {
   RssRedirectPolicy,
   RSS_REDIRECT_POLICIES,
-  rssRedirectPolicyFrom,
   rssRedirectPolicyTitle
 } from '../../bookSource/RssRedirectPolicy';
 import { AppLog } from '../../lib/AppLog';
-import { appContainer } from '../../di/AppContainer';
 import { Strings } from '../../lib/Strings';
 
 /** 上游 `BLANK_HTML`。 */
 const BLANK_HTML: string = 'about:blank';
-/** 上游 `clHtml` 注入的默认样式（逐字照抄）。 */
-const DEFAULT_CONTENT_STYLE: string =
-  'img{max-width:100% !important; width:auto; height:auto;}' +
-  ' video{object-fit:fill; max-width:100% !important; width:auto; height:auto;}' +
-  ' body{word-wrap:break-word; height:auto;max-width:100%; width:auto;}';
-/** 上游 `WebJsExtensions.JS_URL` 在本地的等价物：注入 preloadJs 的虚拟脚本地址。 */
-const RSS_PRELOAD_JS_URL: string = 'https://legado.local/rss-preload.js';
 
 /**
  * JS 桥对象。方法体默认空实现，页面 `aboutToAppear` 里换成真回调 ——
@@ -124,6 +114,9 @@ export struct RssReadPage {
   @State private logText: string = '';
   @State private loadError: string = '';
 
+  /** 业务状态容器（对齐上游 VM/Screen 分工）：业务状态归 VM，WebView 瞬态留页面。 */
+  private readonly vm: ReadRssViewModel = new ReadRssViewModel();
+
   private controller: webview.WebviewController = new webview.WebviewController();
   private bridge: RssJsBridge = new RssJsBridge();
   /**
@@ -140,8 +133,44 @@ export struct RssReadPage {
   private webAttached: boolean = false;
 
   aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext() ?? undefined;
+    if (context !== undefined) {
+      this.vm.attachContext(context);
+    }
+    this.vm.bindStateSink((state: ReadRssUiState) => this.applyState(state));
+    this.vm.bindEffectSink((effect: ReadRssEffect) => {
+      if (effect.kind === 'Toast' && effect.message.length > 0) {
+        this.toast(effect.message);
+      } else if (effect.kind === 'Finish') {
+        // 上游 `viewModel.refresh { webView?.reload() }`：finish 回调是 reload，不是关页。
+        this.controller.refresh();
+      }
+    });
     this.bindBridge();
-    this.initData();
+    this.vm.onIntent(readRssIntentInit({
+      title: this.title,
+      origin: this.origin,
+      link: this.link,
+      openUrl: this.openUrl,
+      startPage: this.startPage
+    }));
+  }
+
+  aboutToDisappear(): void {
+    this.vm.dispose();
+  }
+
+  /** VM 快照 → 页面 @State 镜像（WebView 状态仍由页面持有）。 */
+  private applyState(state: ReadRssUiState): void {
+    this.rules = state.rules;
+    this.article = state.article;
+    this.content = state.content;
+    this.pageTitle = state.pageTitle;
+    this.starred = state.starred;
+    this.redirectPolicy = state.redirectPolicy;
+    this.directUrl = state.directUrl;
+    this.loadedDirectly = state.loadedDirectly;
+    this.loadError = state.loadError;
   }
 
   /** 正文异步到达后补一次 loadData（见 `content` 字段上的注释）。 */
@@ -167,238 +196,6 @@ export struct RssReadPage {
       this.handleJsOpen(name, url, title, origin);
     };
     this.bridge.getSource = (): string => JSON.stringify(this.rules);
-  }
-
-  /** 对齐上游 `ReadRssViewModel.initData` 五分支。 */
-  private initData(): void {
-    const context = this.getUIContext().getHostContext() ?? undefined;
-    if (context === undefined || this.origin.length === 0) {
-      this.loadError = '缺少订阅源';
-      return;
-    }
-    appContainer().rssSource.load(context).then(() => {
-      const all: RssSource[] = appContainer().rssSource.getAll();
-      let found: RssSource | undefined = undefined;
-      for (let index = 0; index < all.length; index++) {
-        if (all[index].sourceUrl === this.origin) {
-          found = all[index];
-          break;
-        }
-      }
-      const rules = found === undefined
-        ? RssSourceRulesParser.parse('')
-        : RssSourceRulesParser.fromSource(found);
-      this.rules = rules;
-      this.redirectPolicy = rssRedirectPolicyFrom(rules.redirectPolicy);
-      this.pageTitle = this.title.length > 0
-        ? this.title
-        : (rules.sourceName.length > 0 ? rules.sourceName : this.origin);
-      // 分支一：起始页 → 解析 startHtml。
-      if (this.startPage) {
-        this.content = this.resolveStartHtml();
-        return;
-      }
-      // 分支二：有 link → 先查收藏/已存文章。
-      if (this.link.length > 0) {
-        this.loadArticleThenDecide();
-        return;
-      }
-      // 分支三：openUrl 非空 → 直接加载。
-      if (this.openUrl.length > 0) {
-        this.directUrl = this.openUrl;
-        this.loadedDirectly = true;
-        return;
-      }
-      // 分支四：无正文规则 → 直接加载源地址。
-      if ((rules.ruleContent ?? '').length === 0) {
-        this.directUrl = this.origin;
-        this.loadedDirectly = true;
-        return;
-      }
-      // 分支五：造临时文章走正文规则。
-      const temp: RssArticle = {
-        origin: this.origin,
-        link: this.origin,
-        sort: '',
-        title: rules.sourceName,
-        order: 0,
-        // RssArticle.group 是落库字段，上游 `RssArticle.kt:24` 的
-        // `@ColumnInfo(defaultValue = "默认分组")` 就是这串字面量，不走资源表。
-        group: '默认分组',
-        read: false,
-        type: 0,
-        durPos: 0
-      };
-      this.article = temp;
-      this.loadContent(temp);
-    }).catch((error: Error) => {
-      this.loadError = error.message;
-    });
-  }
-
-  /** 分支二：先查已存文章 / 阅读记录，再决定用 description 还是走正文规则。 */
-  private loadArticleThenDecide(): void {
-    const context = this.getUIContext().getHostContext() ?? undefined;
-    if (context === undefined) {
-      return;
-    }
-    appContainer().rssArticle.findByLink(context, this.origin, this.link)
-      .then((stored: RssArticle | undefined) => {
-        if (stored === undefined) {
-          // 库里没有：造临时文章，走正文规则或直接加载。
-          const temp: RssArticle = {
-            origin: this.origin,
-            link: this.link,
-            sort: '',
-            title: this.title,
-            order: 0,
-            // 同上一处：落库字段，保持上游 `RssArticle.kt:24` 的字面量。
-            group: '默认分组',
-            read: false,
-            type: 0,
-            durPos: 0
-          };
-          this.article = temp;
-          this.afterArticleResolved(temp);
-          return;
-        }
-        this.article = stored;
-        this.afterArticleResolved(stored);
-      })
-      .catch((error: Error) => {
-        this.loadError = error.message;
-      });
-  }
-
-  /** 对齐上游：description 非空直接用，否则 ruleContent 非空走正文规则，否则直接加载 link。 */
-  private afterArticleResolved(article: RssArticle): void {
-    const description = article.description ?? '';
-    if (description.length > 0) {
-      this.content = this.clHtml(description);
-      return;
-    }
-    const ruleContent = this.rules.ruleContent ?? '';
-    if (ruleContent.length > 0) {
-      this.loadContent(article);
-      return;
-    }
-    this.directUrl = RssService.absoluteUrl(article.origin, article.link);
-    this.loadedDirectly = true;
-  }
-
-  /** 走正文规则抓正文；对齐上游 `loadContent`。 */
-  private loadContent(article: RssArticle): void {
-    RssService.getContent(article, this.rules)
-      .then((body: string) => {
-        // 上游成功后把 description 回写进库，下次列表/详情直接用。
-        const context = this.getUIContext().getHostContext() ?? undefined;
-        if (context !== undefined) {
-          const updated: RssArticle = {
-            origin: article.origin,
-            link: article.link,
-            sort: article.sort,
-            title: article.title,
-            order: article.order,
-            group: article.group,
-            read: article.read,
-            type: article.type,
-            durPos: article.durPos,
-            content: body
-          };
-          if (article.pubDate !== undefined) { updated.pubDate = article.pubDate; }
-          if (article.description !== undefined) { updated.description = article.description; }
-          if (article.image !== undefined) { updated.image = article.image; }
-          if (article.variable !== undefined) { updated.variable = article.variable; }
-          appContainer().rssArticle.update(context, updated)
-            .catch((error: Error) => AppLog.put('RSS 正文回写失败', error));
-        }
-        this.content = this.clHtml(body);
-      })
-      .catch((error: Error) => {
-        this.content = `<html><body><p>加载正文失败</p><pre>${error.message}</pre></body></html>`;
-      });
-  }
-
-  /** 上游 `resolveStartHtml`：`@js:` / `<js>` 前缀求值，否则原样。 */
-  private resolveStartHtml(): string {
-    const raw = this.rules.startHtml ?? '';
-    if (raw.startsWith('@js:')) {
-      return this.evalSourceScript(raw.slice(4));
-    }
-    if (raw.startsWith('<js>')) {
-      const inner = raw.endsWith('</js>') ? raw.slice(4, raw.length - 5) : raw.slice(4);
-      return this.evalSourceScript(inner);
-    }
-    return raw;
-  }
-
-  /**
-   * 求值源的 `@js:` 片段。
-   *
-   * 上游用 Rhino `source.evalJS(...)`；本地没有可用的同步脚本求值入口
-   * （引擎 `JsRuntime` 是手写表达式求值器，`BookSourceScriptRunner` 是异步的），
-   * 这里退化为「原样返回」，与上游在脚本为空时的行为一致；非空脚本的情况
-   * 记一条日志，避免静默。
-   */
-  private evalSourceScript(script: string): string {
-    if (script.trim().length === 0) {
-      return '';
-    }
-    AppLog.put('RSS 起始页 @js: 脚本未求值（本地无同步脚本求值入口）');
-    return '';
-  }
-
-  /**
-   * 上游 `clHtml` 四段注入。
-   * ① 起始页有 preloadJs 且 HTML 未含 JS_URL → 在 `<head>` 后插脚本地址；
-   * ② 起始页有 startJs → `</body>` 前插 `<script>`；
-   * ③ style/startStyle 非空 → 包 `<style>`；
-   * ④ 都没有 → 注入默认图片与 body 样式。
-   */
-  private clHtml(body: string): string {
-    let html = body;
-    const preloadJs = this.rules.preloadJs ?? '';
-    const startJs = this.rules.startJs ?? '';
-    const startStyle = this.rules.startStyle ?? '';
-    const style = this.rules.style ?? '';
-
-    if (this.startPage && preloadJs.length > 0 && html.indexOf(RSS_PRELOAD_JS_URL) < 0) {
-      const scriptTag = `<script src="${RSS_PRELOAD_JS_URL}"></script>`;
-      const headIndex = html.indexOf('<head>');
-      if (headIndex >= 0) {
-        const insertAt = headIndex + 6;
-        html = html.slice(0, insertAt) + scriptTag + html.slice(insertAt);
-      } else {
-        html = `<head>${scriptTag}</head>${html}`;
-      }
-    }
-    if (this.startPage && startJs.length > 0) {
-      const scriptTag = `<script>${startJs}</script>`;
-      const bodyEnd = html.lastIndexOf('</body>');
-      if (bodyEnd >= 0) {
-        html = html.slice(0, bodyEnd) + scriptTag + html.slice(bodyEnd);
-      } else {
-        html = html + scriptTag;
-      }
-    }
-    const appliedStyle = this.startPage && startStyle.length > 0 ? startStyle : style;
-    if (appliedStyle.length > 0) {
-      const styleTag = `<style>${appliedStyle}</style>`;
-      const headIndex = html.indexOf('<head>');
-      if (headIndex >= 0) {
-        const insertAt = headIndex + 6;
-        return html.slice(0, insertAt) + styleTag + html.slice(insertAt);
-      }
-      return styleTag + html;
-    }
-    // 默认样式：上游在没有自定义 style 时注入，保证图片不溢出、正文可换行。
-    const defaultTag = `<style>${DEFAULT_CONTENT_STYLE}</style>`;
-    const headIndex = html.indexOf('<head>');
-    if (headIndex >= 0) {
-      const insertAt = headIndex + 6;
-      return html.slice(0, insertAt) + defaultTag + html.slice(insertAt);
-    }
-    return defaultTag + html;
   }
 
   /** 上游 `RssJsExtensions.open(name, url, title, origin)` 六分支。 */
@@ -429,9 +226,8 @@ export struct RssReadPage {
       return;
     }
     if (name === 'rss') {
-      // 上游：先查收藏/文章，再按 link 打开；本地直接换成当前页目标。
-      this.directUrl = url;
-      this.loadedDirectly = true;
+      // 上游：先查收藏/文章，再按 link 打开；本地直接换成当前页目标（经 VM 统一置 urlState）。
+      this.vm.onIntent(readRssIntentOpenUrl(url));
       return;
     }
     if (name === 'search') {
@@ -439,40 +235,16 @@ export struct RssReadPage {
       return;
     }
     if (name === 'login') {
-      this.directUrl = url;
-      this.loadedDirectly = true;
+      this.vm.onIntent(readRssIntentOpenUrl(url));
       return;
     }
     // 其余（含 `book` 等书源侧动作）本地无对应页面，记日志不静默。
     AppLog.put(`RSS JS 桥收到未支持的动作：${name}`);
   }
 
-  /** 收藏当前文章（对齐上游 `addFavorite`）。 */
+  /** 收藏当前文章（对齐上游 `addFavorite`，业务已移入 VM）。 */
   private addFavorite(): void {
-    const article = this.article;
-    if (article === undefined) {
-      return;
-    }
-    const context = this.getUIContext().getHostContext() ?? undefined;
-    if (context === undefined) {
-      return;
-    }
-    const record: RssReadRecord = {
-      record: article.link,
-      read: true,
-      origin: article.origin,
-      sort: article.sort,
-      type: article.type,
-      durPos: article.durPos,
-      readTime: Date.now()
-    };
-    record.title = article.title;
-    // RssArticle 的这两列可空（上游 Room 列可空），RssReadRecord 用 undefined 表示没有。
-    if (article.image !== undefined && article.image !== null) { record.image = article.image; }
-    if (article.pubDate !== undefined && article.pubDate !== null) { record.pubDate = article.pubDate; }
-    appContainer().rssReadRecord.upsertRecord(context, record)
-      .then(() => { this.starred = true; })
-      .catch((error: Error) => AppLog.put('RSS 收藏失败', error));
+    this.vm.onIntent(readRssIntentAddFavorite());
   }
 
   /** 重定向判定；对齐上游 `handleRedirect` 六策略。返回 true 表示拦截。 */
@@ -544,28 +316,8 @@ export struct RssReadPage {
   private updateRedirectPolicy(policy: RssRedirectPolicy): void {
     this.redirectPolicy = policy;
     this.showRedirectMenu = false;
-    // 上游 `updateRssSourceRedirectPolicy`：把策略写回源 JSON。
-    const context = this.getUIContext().getHostContext() ?? undefined;
-    if (context === undefined) {
-      return;
-    }
-    const all: RssSource[] = appContainer().rssSource.getAll();
-    const next: RssSource[] = [];
-    for (let index = 0; index < all.length; index++) {
-      const item = all[index];
-      if (item.sourceUrl !== this.origin) {
-        next.push(item);
-        continue;
-      }
-      // 批1 结构对齐后 redirectPolicy 是 rssSources 的独立列，直接改这一列，
-      // 其余 44 列原样带过去（逐字段复制必须写全，否则会被写成列默认值）。
-      const updated: RssSource = appContainer().rssSource.copyRule(item);
-      updated.redirectPolicy = policy;
-      next.push(updated);
-    }
-    appContainer().rssSource.save(context, next)
-      .then(() => { this.toast('重定向策略已更新'); })
-      .catch((error: Error) => AppLog.put('RSS 重定向策略保存失败', error));
+    // 业务（写回源 redirectPolicy 列）已移入 VM，对齐上游 `updateRssSourceRedirectPolicy`。
+    this.vm.onIntent(readRssIntentUpdateRedirectPolicy(policy));
   }
 
   private loadLog(): void {
@@ -588,7 +340,14 @@ export struct RssReadPage {
     TopBarButton({
       icon: 'profileRefresh',
       accessibilityLabel: Strings.get('refresh'),
-      onSelect: () => { this.controller.refresh(); }
+      onSelect: () => {
+        // 上游 :303-310：singleUrl 直接 reload，否则 refresh{reload}。
+        if (this.rules.singleUrl) {
+          this.controller.refresh();
+        } else {
+          this.vm.onIntent(readRssIntentRefresh());
+        }
+      }
     })
     if (!this.startPage) {
       TopBarButton({
