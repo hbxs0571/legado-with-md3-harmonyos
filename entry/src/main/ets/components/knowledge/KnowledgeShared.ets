@@ -10,7 +10,7 @@
  * 与 `ThemeSettings.kt:28-29 baseCardCornerRadius: Float = 16f` 互相印证）。
  */
 import { AppAlertDialog } from '../AppAlertDialog';
-import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM } from '../typography/TypographyTokens';
+import { BODY_MEDIUM, BODY_SMALL, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_MEDIUM } from '../typography/TypographyTokens';
 import { Strings } from '../../lib/Strings';
 
 /** 卡片圆角（上游 `GlassCard` 默认 `MiuixCardDefaults.CornerRadius` = 16.dp）。 */
@@ -365,21 +365,25 @@ export struct KnowledgeEmptyCard {
 }
 
 /**
- * 列表页 / 详情页里的只读小卡片（上游 `TextCard`）：
- * `secondaryContainer` 底 + `labelSmall` 文字 + 左右 8 / 上下 2 的内边距。
+ * 列表页 / 详情页里的只读小卡片（上游 `TextCard`，`TextCard.kt:27-89`）：
+ * 无参调用走上游全部默认——`surfaceContainer` 底 + `onSurface` 文字 +
+ * `labelSmallEmphasized` 字号 + 左右 8 / 上下 4 内边距 + 8 圆角，文字最多两行省略。
  */
 @Component
 export struct KnowledgeTextCard {
-  @StorageProp('themeColorSecondaryContainer') themeColorSecondaryContainer: string = '#E3E1EC';
-  @StorageProp('themeColorOnSecondaryContainer') themeColorOnSecondaryContainer: string = '#1B1B21';
+  @StorageProp('themeColorSurfaceContainer') themeColorSurfaceContainer: string = '#F1F2F6';
+  @StorageProp('themeColorOnSurface') themeColorOnSurface: string = '#1B1C22';
 
   @Prop text: string = '';
 
   build() {
-    Text(this.text).fontSize(LABEL_SMALL).fontColor(this.themeColorOnSecondaryContainer)
-      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-      .borderRadius(4)
-      .backgroundColor(this.themeColorSecondaryContainer)
+    Text(this.text).fontSize(LABEL_SMALL_EMPHASIZED).fontWeight(FontWeight.Medium)
+      .fontColor(this.themeColorOnSurface)
+      .maxLines(2)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      .borderRadius(8)
+      .backgroundColor(this.themeColorSurfaceContainer)
   }
 }
 
