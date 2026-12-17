@@ -191,6 +191,7 @@ import { unlockByBiometric } from '../help/security/BiometricUnlockLauncher';
 import { HighlightTagRule } from '../model/HighlightTagRule';
 import { TagGroupRule } from '../model/TagGroupRule';
 import { TagGroupRuleSync } from '../data/model/TagGroupRuleSync';
+import { SaveBookCoverResult } from '../domain/usecase/SaveBookCoverUseCase';
 // 第九表 J-10：保存书籍信息后要搬在线书章节缓存目录（对齐上游 BookHelp.updateCacheFolder）。
 import { OnlineBookService } from '../bookSource/OnlineBookService';
 import { mergeOnlineBookDetail } from '../bookSource/OnlineBookDetailMerger';
@@ -396,7 +397,6 @@ import {
   ReaderBookmarkTarget
 } from '../data/model/ReaderBookmarkTarget';
 import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
-import { HttpTtsImporter } from '../data/repository/HttpTtsImporter';
 import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { KeyboardAssistRepository } from '../data/repository/KeyboardAssistRepository';
@@ -12574,152 +12574,100 @@ private canWriteInto(dir: string): boolean {
     }
   }
 
+  /**
+   * 保存书籍信息。
+   *
+   * 逐条逻辑（字段映射、customCoverUri / customIntro 的回退、标签规则、缓存目录搬迁、
+   * 同名同作者检查、失败文案）全部在 `SaveBookInfoUseCase` 里，这里只做两件事：
+   * 1. 把页面回调的 10 个参数原样打包；
+   * 2. 按结果回写 `this.books` / `this.selectedBook` 并把失败原因弹给用户。
+   *
+   * 抽出去的原因是编辑页容器（`viewmodel/BookInfoEditViewModel.ets`）也要保存同一本书，
+   * 两处各写一份落库逻辑必然漂移（例如一处改了 customIntro 的回退口径、另一处没改）。
+   */
   private async saveBookMetadata(title: string, author: string, category: string,
     description: string, remark: string, customTag: string, groupNames: string[],
     bookType: BookMediaType, fixedType: boolean, coverUrl: string = ''): Promise<boolean> {
-    // 第九表 J-4：对齐上游 `BookInfoEditViewModel.kt:127-164 save()` —— 上游对在线书同样保存，
-    // 里面 `val local = if (book.isLocal) BookType.local else 0` 就是专门为在线书留的分支。
-    // 本地原先用 `!currentBook.isLocal` 把在线书挡在门外，导致编辑页对在线书完全无效
-    // （上机实测：点保存后原地不动、无任何提示）。
-    // 匹配键也不能用 `id`：在线书的 `id` 由 `BookRepository.bookIdFromUrl` 从 URL 末段派生，
-    // 末段为空的 URL（例如 `http://www.yetianlian.info/yt98739/`）会得到空串，
-    // 空串相等会把别的在线书误认成目标书。改用 `bookUrlOf`，与删书、排序、接回同口径。
-    const currentBookUrl: string = appContainer().book.bookUrlOf(this.selectedBook);
-    const currentBook = this.books.find((book: Book) =>
-      appContainer().book.bookUrlOf(book) === currentBookUrl);
-    if (currentBook === undefined) {
-      this.showUnavailableAction('当前书籍不在本地书架，未保存书籍信息');
-      return false;
-    }
-    const updatedBook: Book = appContainer().book.copyBook(currentBook);
-    updatedBook.title = title;
-    updatedBook.author = author;
-    updatedBook.category = category;
-    // 第九表 J-6：对齐上游 `BookInfoEditViewModel.kt:150`
-    // `book.customCoverUrl = if (currentState.coverUrl == book.coverUrl) null else currentState.coverUrl`。
-    // 界面值与书源自带的原值相同就清掉自定义封面（回落到 coverUri），
-    // 不同才写 customCoverUri —— 这样「还原封面」永远有原值可回退。
-    const originalCover: string = currentBook.coverUri ?? '';
-    if (coverUrl !== originalCover) {
-      updatedBook.customCoverUri = coverUrl.length > 0 ? coverUrl : undefined;
-    } else {
-      updatedBook.customCoverUri = undefined;
-    }
-    updatedBook.groupName = groupNames.length > 0 ? groupNames.join('、') : '本地未分组';
-    updatedBook.groupNames = groupNames;
-    updatedBook.bookType = bookType;
-    updatedBook.fixedType = fixedType;
-    // 上游 `BookInfoEditViewModel.kt:138-145` 的 `removeType(local, image, audio, text)`
-    // + `addType(selected or local)` 由 `BookRepository.bookTypeMask` 在落库时统一合成：
-    // 那里只清这四位、保留 webFile/archive 等其余位，再按 `bookType` 加选中位。
-    // 这里不自己算 type —— 编辑页只给 text/audio/image 三档（上游 BookInfoEditType 同样只有三档），
-    // 文件源的书（`text or webFile` = 136）在这里手算会把 webFile 位算丢或把 text 位算丢，
-    // 交给掩码一处合成就没有两个口径。
-    // 第九表 J-7：对齐上游 `:151`
-    // `book.customIntro = if (currentState.intro == book.intro) null else currentState.intro`。
-    // 简介不再直接覆盖 `description`（那是书源给的 intro），改动写进 customIntro，
-    // 展示走 `displayIntroOf()`；书源更新时用户的改写不会被冲掉。
-    const originalIntro: string = currentBook.description ?? '';
-    if (description !== originalIntro) {
-      updatedBook.customIntro = description.length > 0 ? description : undefined;
-    } else {
-      updatedBook.customIntro = undefined;
-    }
-    updatedBook.remark = remark;
-    // 第九表 J-8：对齐上游 `:153` `book.customTag = currentState.kindList.joinToString(",").ifBlank { null }`，
-    // 空标签存 null 而不是空串。
-    updatedBook.customTag = customTag.length > 0 ? customTag : undefined;
-    // 第九表 J-9：对齐上游 `:154` `applyTagGroupRulesForBook(book)` —— 保存后按标签规则补分组。
-    // 本地规则同步只加不减，找不到分组的规则整条跳过（见 TagGroupRuleSync 注释）。
-    let finalBook: Book = updatedBook;
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       this.showUnavailableAction('无法访问本地书架，书籍信息未保存');
       return false;
     }
-    try {
-      const rules = await appContainer().tagGroupRule.load(context);
-      if (rules.length > 0) {
-        const changed = await TagGroupRuleSync.apply([updatedBook], rules);
-        if (changed.length > 0) {
-          finalBook = changed[0];
-        }
-      }
-    } catch (_) {
-      // 规则同步失败不影响保存本身：分组没补上可以下次同步再补。
-    }
-    // 第九表 J-12：对齐上游 `:157-163` —— 上游靠 `books` 表 (name, author) 唯一约束抛
-    // `SQLiteConstraintException`，再单独提示「书籍信息保存失败，存在相同书名作者书籍」。
-    // 本地 `books` 表对 (name, author) 只有普通索引（`RdbSchema.ets:323`，非 unique），
-    // 写库不会抛约束错误，所以必须在保存前主动查一次同名同作者的另一本，
-    // 否则这条提示永远不会出现。
-    const finalBookUrl: string = appContainer().book.bookUrlOf(finalBook);
-    const duplicated = this.books.find((book: Book) =>
-      appContainer().book.bookUrlOf(book) !== finalBookUrl
-        && book.title === finalBook.title && book.author === finalBook.author);
-    if (duplicated !== undefined) {
-      this.showUnavailableAction('书籍信息保存失败，存在相同书名作者书籍');
-      return false;
-    }
-    // 第九表 J-10：对齐上游 `BookHelp.kt:135-157 updateCacheFolder(oldBook, newBook)` ——
-    // 书名变了，在线书的章节缓存目录名也跟着变，把旧目录搬到新名字下。
-    OnlineBookService.moveCacheFolder(context, currentBook, finalBook);
-    const updatedBooks = this.books.map((book: Book) =>
-      appContainer().book.bookUrlOf(book) === finalBookUrl ? finalBook : book);
-    try {
-      await appContainer().book.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
-      this.books = updatedBooks;
-      this.selectedBook = finalBook;
-      return true;
-    } catch (error) {
-      // 第九表 J-12：对齐上游 `:161-163` 对 `SQLiteConstraintException` 单独给出
-      // 「书籍信息保存失败，存在相同书名作者书籍」。本地 books 表对 (name, author) 只有普通索引，
-      // 正常情况下不会抛约束错误，但仍按错误原文区分，保留上游这条分支的语义。
-      const message = error instanceof Error ? error.message : '';
-      if (/UNIQUE|constraint/i.test(message)) {
-        this.showUnavailableAction('书籍信息保存失败，存在相同书名作者书籍');
-      } else {
-        this.showUnavailableAction('书籍信息保存失败，未更改原有信息');
+    const result = await appContainer().saveBookInfo.execute(context, this.selectedBook, {
+      title: title, author: author, category: category, description: description, remark: remark,
+      customTag: customTag, groupNames: groupNames, bookType: bookType, fixedType: fixedType,
+      coverUrl: coverUrl
+    });
+    if (!result.ok) {
+      if (result.message.length > 0) {
+        this.showUnavailableAction(result.message);
       }
       return false;
     }
+    if (result.books !== undefined) { this.books = result.books; }
+    if (result.book !== undefined) { this.selectedBook = result.book; }
+    return true;
   }
 
-  private async persistCoverUpdate(updatedBook: Book, oldCoverPath: string | undefined): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      appContainer().book.removeCustomCover(updatedBook.customCoverUri);
-      this.showUnavailableAction('无法访问本地书架，封面未保存');
+  /**
+   * 封面落库后的统一回写：更新书架列表与当前书，并把失败原因弹出来。
+   * 落库、旧图清理、失败回滚都在 `SaveBookCoverUseCase` 里，这里只回写界面状态。
+   */
+  private applyCoverResult(result: SaveBookCoverResult): void {
+    if (!result.ok) {
+      if (result.message.length > 0) {
+        this.showUnavailableAction(result.message);
+      }
       return;
     }
-    const updatedBooks = this.books.map((book: Book) => book.id === updatedBook.id ? updatedBook : book);
-    try {
-      await appContainer().book.saveImportedBooks(context,
-        updatedBooks.filter((book: Book) => appContainer().book.isPersistableBook(book)));
-      this.books = updatedBooks;
-      this.selectedBook = updatedBook;
-      if (oldCoverPath !== updatedBook.customCoverUri) {
-        appContainer().book.removeCustomCover(oldCoverPath);
-      }
-    } catch (error) {
-      if (oldCoverPath !== updatedBook.customCoverUri) {
-        appContainer().book.removeCustomCover(updatedBook.customCoverUri);
-      }
-      this.showUnavailableAction(error instanceof Error ? error.message : '封面保存失败，原封面已保留');
-    }
+    if (result.books !== undefined) { this.books = result.books; }
+    if (result.book !== undefined) { this.selectedBook = result.book; }
   }
 
   /**
    * H2-1：换封面面板选中的地址写回书籍并落库。
    * 上游 `BookInfoViewModel.updateCover(coverUrl)` 只写 `customCoverUrl`；本地对应字段是
    * `coverUri`（地址，可为 http 直链或 `use_default_cover` 哨兵），`customCoverUri` 是
-   * 「用户本地选的图片路径」，这里一并清空。
+   * 「用户本地选的图片路径」，一并清空。
    */
   private async applyBookCoverUrl(coverUrl: string): Promise<void> {
-    const oldCoverPath = this.selectedBook.customCoverUri;
-    const updatedBook = appContainer().book.applyCoverUrl(this.selectedBook, coverUrl);
-    await this.persistCoverUpdate(updatedBook, oldCoverPath);
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.showUnavailableAction('无法访问本地书架，封面未保存');
+      return;
+    }
+    this.applyCoverResult(await appContainer().saveBookCover.applyCoverUrl(context, this.selectedBook, coverUrl));
+  }
+
+  /**
+   * 编辑页保存成功后回写（容器已落库，这里只更新书架与当前书）。
+   *
+   * 重读书架而不是就地改一条：`SaveBookInfoUseCase` 会跑标签分组规则、可能搬迁缓存目录，
+   * 落库后的书名/分组/路径都可能与本页内存里的副本不同，只有重读才拿得到真值。
+   */
+  private async onBookInfoEditSaved(saved: Book): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    try {
+      this.books = await appContainer().book.loadImportedBooks(context);
+    } catch (error) {
+      AppLog.put(`[Index] 保存书籍信息后重读书架失败\n${error instanceof Error ? error.message : String(error)}`);
+    }
+    const bookUrl = appContainer().book.bookUrlOf(saved);
+    const refreshed = this.books.find((item: Book) => appContainer().book.bookUrlOf(item) === bookUrl);
+    this.selectedBook = refreshed !== undefined ? appContainer().book.copyBook(refreshed) : saved;
+  }
+
+  /** 编辑页换封面（选本地图 / 还原默认）后回写：容器已落库或已改编辑态，这里同步书架副本。 */
+  private onBookInfoEditCoverUpdated(updated: Book): void {
+    this.selectedBook = updated;
+    const bookUrl = appContainer().book.bookUrlOf(updated);
+    const index = this.books.findIndex((item: Book) => appContainer().book.bookUrlOf(item) === bookUrl);
+    if (index >= 0) {
+      const next = this.books.slice(0);
+      next[index] = updated;
+      this.books = next;
+    }
   }
 
   private async chooseBookCover(): Promise<void> {
@@ -12728,15 +12676,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问本地文件，未更换封面');
       return;
     }
-    const oldCoverPath = this.selectedBook.customCoverUri;
-    try {
-      const updatedBook = await appContainer().book.chooseCustomCover(context, this.selectedBook);
-      if (updatedBook !== undefined) {
-        await this.persistCoverUpdate(updatedBook, oldCoverPath);
-      }
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? error.message : '选择封面失败');
-    }
+    this.applyCoverResult(await appContainer().saveBookCover.chooseCover(context, this.selectedBook));
   }
 
   private async restoreBookCover(): Promise<void> {
@@ -12745,9 +12685,7 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('无法访问本地书架，未还原封面');
       return;
     }
-    const oldCoverPath = this.selectedBook.customCoverUri;
-    const updatedBook = appContainer().book.restoreEmbeddedCover(context, this.selectedBook);
-    await this.persistCoverUpdate(updatedBook, oldCoverPath);
+    this.applyCoverResult(await appContainer().saveBookCover.restoreCover(context, this.selectedBook));
   }
 
   private async removeLocalBookFromShelf(book: Book, deleteSource: boolean = true): Promise<void> {
@@ -14480,42 +14418,6 @@ private canWriteInto(dir: string): boolean {
       return 13;
     }
     return parsed;
-  }
-
-  /**
-   * 导入 TTS：选一个 json/txt 文件，按上游 `importHttpTtsSource(text)` 解析后合并入库。
-   * 上游先出勾选页再保存；本地 `HttpTtsRepository.importSources` 是「同 id 覆盖、其余新增」
-   * 的合并语义，没有可勾选的中转页，故直接落库并报条数。
-   */
-  private async importHttpTtsSource(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    let uris: string[] = [];
-    try {
-      const options = new picker.DocumentSelectOptions();
-      options.maxSelectNumber = 1;
-      options.fileSuffixFilters = ['TTS 配置|.json,.txt'];
-      uris = await new picker.DocumentViewPicker(context).select(options);
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? `选择文件失败：${error.message}` : '选择文件失败');
-      return;
-    }
-    const uri = uris[0];
-    if (uri === undefined) { return; }
-    try {
-      const raw = fileIo.readTextSync(uri);
-      const parsed = HttpTtsImporter.parseSources(raw);
-      if (parsed.sources.length === 0) {
-        this.showUnavailableAction('格式错误：没有解析到任何朗读源');
-        return;
-      }
-      const outcome = await appContainer().httpTts.importSources(context, parsed.sources);
-      this.httpTtsSources = appContainer().httpTts.getAll();
-      this.showUnavailableAction(
-        `导入完成：新增 ${outcome.added}，更新 ${outcome.updated}，跳过 ${outcome.skipped}`);
-    } catch (error) {
-      this.showUnavailableAction(error instanceof Error ? `导入失败：${error.message}` : Strings.get('book_source_import_failed'));
-    }
   }
 
   /** 导出 TTS：把当前全部朗读源写成 httpTTS.json 存到用户选的位置（上游 `exportHttpTtsFile`）。 */
@@ -17042,13 +16944,8 @@ private canWriteInto(dir: string): boolean {
           networkCoverBackground: this.bookInfoNetworkCoverBackground,
           defaultCoverBackground: this.bookInfoDefaultCoverBackground,
           onBack: () => { this.route = AppRoute.BOOK_INFO; },
-          onSave: (title: string, author: string, category: string, description: string,
-            remark: string, customTag: string, groupNames: string[], bookType: BookMediaType,
-            fixedType: boolean, coverUrl: string) =>
-            this.saveBookMetadata(title, author, category, description, remark, customTag, groupNames,
-              bookType, fixedType, coverUrl),
-          onChooseCover: () => this.chooseBookCover(),
-          onRestoreCover: () => this.restoreBookCover(),
+          onBookSaved: (saved: Book) => { void this.onBookInfoEditSaved(saved); },
+          onCoverUpdated: (updated: Book) => this.onBookInfoEditCoverUpdated(updated),
           onOpenCharacterList: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_LIST),
           onOpenCharacterNetwork: () => this.openKnowledgeRoute(AppRoute.BOOK_CHARACTER_NETWORK),
           onOpenKnowledgeList: () => this.openKnowledgeRoute(AppRoute.BOOK_KNOWLEDGE_LIST),
@@ -19265,5 +19162,3 @@ struct TabItem {
     }.width('100%').alignItems(HorizontalAlign.Center).padding({ top: 1, bottom: 1 })
   }
 }
-
-

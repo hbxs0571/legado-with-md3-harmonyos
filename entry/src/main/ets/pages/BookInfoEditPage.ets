@@ -1,13 +1,16 @@
-import { Book, BookMediaType, displayIntroOf } from '../model/Book';
+import { Book, BookMediaType } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
 import { AppTopBar, TopBarBackButton, TopBarButton } from '../components/TopBar';
 import { BookCover } from '../components/BookCover';
 import {
   BookInfoEditIntent, BookInfoEditUiState, bookInfoEditFixedTypeIntent, bookInfoEditIntent,
   bookInfoEditKindListIntent,
-  bookInfoEditTextIntent, bookInfoEditTypeIntent, cloneBookInfoEditUiState, emptyBookInfoEditUiState,
+  bookInfoEditTextIntent, bookInfoEditTypeIntent, emptyBookInfoEditUiState,
   normalizeBookInfoEditType, splitBookInfoTags
 } from '../data/model/BookInfoEditContract';
+// J 区：编辑态的权威在容器里（对齐上游 `BookInfoEditViewModel`），页面只转发意图、消费状态。
+import { BookInfoEditViewModel } from '../viewmodel/BookInfoEditViewModel';
+import { SaveBookInfoParams } from '../domain/usecase/SaveBookInfoUseCase';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { UiSwitch } from '../components/settings/UiSwitch';
@@ -93,7 +96,11 @@ const DIALOG_WIDTH: number = 312;
  * - 保存链路（J 区）落在 `Index.saveBookMetadata`：自定义封面写 `customCoverUri`、自定义简介写
  *   `customIntro`、空标签存 null、保存后跑标签分组规则与缓存目录搬迁、失败区分同名冲突。
  *
- * ArkTS 无 ViewModel/Flow，状态源留在页面内（同第七表 ExploreShowPage、第八表 SearchPage 做法）。
+ * 编辑态的权威在 `viewmodel/BookInfoEditViewModel`（对齐上游 `BookInfoEditViewModel.kt`）：
+ * 页面 `aboutToAppear` 建容器并绑状态出口，所有字段变更走 `dispatch()` → `onIntent()`，
+ * 保存走 `model.save()`，选图/还原封面走 `model.chooseCover()` / `model.restoreCover()`。
+ * 页面自己只留两类本地态：`category`（书源分类原文）与 `groupNames`（分组多选）——
+ * 上游没有对应字段，是本地书架多分组决定的。
  */
 @Component
 export struct BookInfoEditPage {
@@ -112,7 +119,7 @@ export struct BookInfoEditPage {
   @StorageProp('themePureBlack') themePureBlack: boolean = false;
   @StorageProp('appTopInset') appTopInset: number = 0;
 
-  @Prop book: Book = {
+  @Prop @Watch('onBookPropChanged') book: Book = {
     id: '', title: '', author: '', category: '', lastChapter: '', progress: 0, isLocal: true
   };
   @Prop groups: BookGroup[] = [];
@@ -122,12 +129,16 @@ export struct BookInfoEditPage {
   @Prop defaultCoverBackground: string = 'on';
 
   onBack: () => void = () => {};
-  /** 十个参数与 `Index.saveBookMetadata` 完全一致，直接转发，不在本页重写落库逻辑。 */
-  onSave: (title: string, author: string, category: string, description: string, remark: string,
-    customTag: string, groupNames: string[], bookType: BookMediaType, fixedType: boolean,
-    coverUrl: string) => Promise<boolean> = () => Promise.resolve(false);
-  onChooseCover: () => void = () => {};
-  onRestoreCover: () => void = () => {};
+  /**
+   * 保存成功后的通知：把落库后的书交回父级，由父级重读书架、更新 `selectedBook`。
+   *
+   * 落库本身在容器 `model.save()` → `SaveBookInfoUseCase` 里（对齐上游
+   * `BookInfoEditViewModel.save()`），页面不再把十个参数甩给父级重算一遍，
+   * 否则「谁才是保存的权威」会分裂成两套。
+   */
+  onBookSaved: (book: Book) => void = () => {};
+  /** 封面变化通知（选本地图 / 还原默认）：容器已更新编辑态，父级只需回写书架里的书。 */
+  onCoverUpdated: (book: Book) => void = () => {};
   onUnavailableAction: (message: string) => void = () => {};
   /** 知识卡四个入口，对齐上游 `BookInfoEditScreen.kt:341-344`。 */
   onOpenCharacterList: () => void = () => {};
@@ -148,8 +159,6 @@ export struct BookInfoEditPage {
   @State private uiState: BookInfoEditUiState = emptyBookInfoEditUiState();
   /** 书源分类原文（上游 `book.kind`），`sourceKindText()` 只读用它，不入 uiState。 */
   @State private category: string = '';
-  /** 自定义标签原文（上游 `book.customTag`），落库时由 `kindList.join(',')` 重建，不参与编辑。 */
-  @State private customTag: string = '';
   /** 标签编辑弹窗：-1 表示新增，>=0 表示改第几项，-2 表示弹窗关闭（上游 `editingIndex: Int?`）。 */
   @State private kindEditingIndex: number = -2;
   @State private kindEditingText: string = '';
@@ -170,6 +179,12 @@ export struct BookInfoEditPage {
   @State private changeCoverState: ChangeCoverUiState = emptyChangeCoverUiState();
   /** 换封面容器，页面 `aboutToAppear` 建、`aboutToDisappear` 释放。 */
   private changeCoverModel: ChangeCoverViewModel | undefined = undefined;
+  /**
+   * 编辑态容器（对齐上游 `BookInfoEditViewModel`）。
+   * 页面不再自己拼 `uiState`：`resetFromBook()` 转成 `model.loadBook()`，
+   * `dispatch()` 转成 `model.onIntent()`，状态由 `bindStateSink` 回推。
+   */
+  private model: BookInfoEditViewModel | undefined = undefined;
 
   /** 顶栏随滚动折叠（A-5）：`collapsed` 两态 + `collapseFraction` 连续进度。 */
   @State private collapsedHeader: boolean = false;
@@ -186,9 +201,52 @@ export struct BookInfoEditPage {
   private keyboardListener: ((height: number) => void) | undefined = undefined;
 
   aboutToAppear(): void {
-    this.resetFromBook();
+    this.bindEditModel();
     this.bindKeyboardAvoidance();
     this.bindChangeCoverModel();
+  }
+
+  /**
+   * 建编辑容器并绑两个出口。
+   *
+   * 状态出口收到的是**新对象**，直接整体替换 `uiState` 即可触发重绘；效果出口目前只有
+   * 「保存失败原因」一种，转成页面既有的 `onUnavailableAction`（上游走 `AppLog.put(..., true)`）。
+   */
+  private bindEditModel(): void {
+    if (this.model !== undefined) {
+      this.model.loadBook(this.book);
+      return;
+    }
+    const model = new BookInfoEditViewModel(appContainer().book);
+    model.bindStateSink((state: BookInfoEditUiState): void => {
+      this.uiState = state;
+    });
+    model.bindEffectSink((effect): void => {
+      if (effect.message.length > 0) {
+        this.onUnavailableAction(effect.message);
+      }
+    });
+    this.model = model;
+    // 页面本地态（书源分类原文 / 标签原文 / 分组多选）不在容器里，进页面时单独取一遍。
+    this.resetPageLocalState();
+    model.loadBook(this.book);
+  }
+
+  /**
+   * 外部换了书对象（例如本页选完封面后父级回写 `selectedBook`）时同步进容器。
+   * 只换 `book` 引用、不动编辑中的文本，否则用户正在输入的改名会被冲掉。
+   */
+  private onBookPropChanged(): void {
+    const model = this.model;
+    if (model !== undefined) {
+      model.attachBook(this.book);
+    }
+  }
+
+  /** 页面独有态：`category`、`groupNames`（上游没有这两个字段）。 */
+  private resetPageLocalState(): void {
+    this.category = this.book.category;
+    this.groupNames = (this.book.groupNames ?? []).slice(0);
   }
 
   /**
@@ -245,6 +303,14 @@ export struct BookInfoEditPage {
   aboutToDisappear(): void {
     this.unbindKeyboardAvoidance();
     this.closeKindDialog();
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+    if (this.changeCoverModel !== undefined) {
+      this.changeCoverModel.dispose();
+      this.changeCoverModel = undefined;
+    }
   }
 
   /**
@@ -288,63 +354,31 @@ export struct BookInfoEditPage {
       || (this.book.contentPath ?? '').length > 0;
   }
 
-  /** 每次进入都从当前书籍取一遍，避免上一本书的编辑残留带过来。 */
+  /**
+   * 每次进入都从当前书籍取一遍，避免上一本书的编辑残留带过来。
+   * 字段映射（封面回退、简介回退、标签拆分去重、类型归一）全在容器 `loadBook()` 里。
+   */
   private resetFromBook(): void {
-    // 对齐上游 `loadBook()`：一次性构造整份 uiState，而不是逐个字段赋值。
-    const next: BookInfoEditUiState = emptyBookInfoEditUiState();
-    next.name = this.book.title;
-    next.author = this.book.author;
-    this.category = this.book.category;
-    // I-4：上游 `coverUrl = it.getDisplayCover()`（自定义封面优先，见 `Book.kt:183`）。
-    const customCover: string = this.book.customCoverUri ?? '';
-    next.coverUrl = customCover.length > 0 ? customCover : (this.book.coverUri ?? '');
-    // I-5：上游 `intro = it.getDisplayIntro()`（自定义简介优先，见 `Book.kt:185`）。
-    next.intro = displayIntroOf(this.book);
-    next.remark = this.book.remark ?? '';
-    this.customTag = this.book.customTag ?? '';
-    // I-7：上游 `customTags = it.customTag?.splitNotBlank(",", "\n").orEmpty().distinct()`。
-    // 本地原来只切分不去重，重复标签会在编辑器里出现两次。
-    next.kindList = splitBookInfoTags(this.book.customTag ?? '');
-    next.originalKindList = next.kindList.slice(0);
-    // I-6：上游 `sourceKindList = it.kind?.splitNotBlank(",", "\n").orEmpty().distinct()`。
-    next.sourceKindList = splitBookInfoTags(this.book.kind ?? '');
-    next.selectedType = normalizeBookInfoEditType(this.book.bookType);
-    next.fixedType = this.book.fixedType === true;
-    next.book = this.book;
-    this.groupNames = (this.book.groupNames ?? []).slice(0);
-    this.uiState = next;
+    this.resetPageLocalState();
+    const model = this.model;
+    if (model !== undefined) {
+      model.loadBook(this.book);
+      return;
+    }
+    this.bindEditModel();
   }
 
   /**
-   * 应用一条意图并整体替换 `uiState`（对齐上游 `_uiState.value = _uiState.value.copy(...)`）。
+   * 应用一条意图（转给容器 `onIntent`，对齐上游 `_uiState.value = _uiState.value.copy(...)`）。
    *
-   * 必须整体替换：ArkTS 的 `@State` 只跟踪一层，`this.uiState.name = x` 这种就地写
-   * 不触发重绘，输入框会「打字没反应」。
+   * 状态由 `bindStateSink` 回推，页面不再自己克隆替换 —— ArkTS 的 `@State` 只跟踪一层，
+   * 容器每次推的都是新对象，重绘口径与上游一致。
    */
   private dispatch(intent: BookInfoEditIntent): void {
-    const next: BookInfoEditUiState = cloneBookInfoEditUiState(this.uiState);
-    if (intent.kind === 'SetName') {
-      next.name = intent.value;
-    } else if (intent.kind === 'SetAuthor') {
-      next.author = intent.value;
-    } else if (intent.kind === 'SetCoverUrl') {
-      next.coverUrl = intent.value;
-    } else if (intent.kind === 'SetIntro') {
-      next.intro = intent.value;
-    } else if (intent.kind === 'SetRemark') {
-      next.remark = intent.value;
-    } else if (intent.kind === 'SetKindList') {
-      // 上游 `onKindListChange` 是 `copy(kindList = kindList.distinct())`。
-      next.kindList = intent.kindList;
-    } else if (intent.kind === 'SetSelectedType') {
-      next.selectedType = intent.type;
-    } else if (intent.kind === 'SetFixedType') {
-      next.fixedType = intent.fixedType;
-    } else if (intent.kind === 'ResetKinds') {
-      // 上游 `resetKinds()` = `copy(kindList = originalKindList.toList())`。
-      next.kindList = next.originalKindList.slice(0);
+    const model = this.model;
+    if (model !== undefined) {
+      model.onIntent(intent);
     }
-    this.uiState = next;
   }
 
   private setName(value: string): void {
@@ -442,19 +476,60 @@ export struct BookInfoEditPage {
     this.groupNames = next;
   }
 
+  /**
+   * 保存（上游 `save(onSuccess)`）。
+   *
+   * 落库十步在 `SaveBookInfoUseCase`，这里只组装三个「页面独有」的参数：
+   * `category`（书源分类原文）、`customTag`（由 `kindList.join(',')` 现拼）、`groupNames`（分组多选）。
+   * 失败原因由容器经效果出口回推（转成 `onUnavailableAction`），页面不重复弹一次。
+   */
   private async submit(): Promise<void> {
     if (this.saving) { return; }
+    const model = this.model;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) {
+      this.onUnavailableAction('无法访问本地书架，书籍信息未保存');
+      return;
+    }
     this.saving = true;
-    // 我的标签编辑器落库时拼回 customTag（上游 `BookInfoEditViewModel.kt:146`
-    // 的 `book.customTag = currentState.kindList.joinToString(",").ifBlank { null }`）。
+    // 上游 `book.customTag = currentState.kindList.joinToString(",").ifBlank { null }`。
     const mergedTag: string = this.uiState.kindList.join(',');
-    const saved: boolean = await this.onSave(this.uiState.name.trim(), this.uiState.author.trim(), this.category.trim(),
-      this.uiState.intro, this.uiState.remark, mergedTag, this.groupNames, this.uiState.selectedType, this.uiState.fixedType,
-      this.uiState.coverUrl.trim());
+    const params: SaveBookInfoParams = {
+      title: this.uiState.name.trim(),
+      author: this.uiState.author.trim(),
+      category: this.category.trim(),
+      description: this.uiState.intro,
+      remark: this.uiState.remark,
+      customTag: mergedTag,
+      groupNames: this.groupNames,
+      bookType: this.uiState.selectedType,
+      fixedType: this.uiState.fixedType,
+      coverUrl: this.uiState.coverUrl.trim()
+    };
+    const result = await model.save(context, params);
     this.saving = false;
-    if (saved) {
+    if (result.ok && result.book !== undefined) {
+      this.onBookSaved(result.book);
       this.onBack();
     }
+  }
+
+  /** 选本地图片做封面：容器内部起选择器并复制，成功后只改编辑态、不落库。 */
+  private async chooseCover(): Promise<void> {
+    const model = this.model;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    const updated = await model.chooseCover(context);
+    if (updated !== undefined) { this.onCoverUpdated(updated); }
+  }
+
+  /** 恢复默认封面：容器提取内嵌封面并立即落库（本地既有行为，见容器头注释第 2 条）。 */
+  private async restoreCover(): Promise<void> {
+    const model = this.model;
+    const context = this.getUIContext().getHostContext();
+    if (model === undefined || context === undefined) { return; }
+    const updated = await model.restoreCover(context);
+    if (updated !== undefined) { this.onCoverUpdated(updated); }
   }
 
   /** A-5：顶栏随内容滚动折叠，口径同 `AppBackupSettingsPage.updateHeader`。 */
@@ -936,8 +1011,8 @@ export struct BookInfoEditPage {
                   Row({ space: SPACE_12 }) {
                     // B-9：上游 `onClick = { showChangeCoverSheet = true }`，接换封面面板。
                     this.coverIconAction('profileRefresh', Strings.get('refresh_cover'), () => { this.openChangeCover(); })
-                    this.coverIconAction('profileFolder', Strings.get('select_folder'), () => this.onChooseCover())
-                    this.coverIconAction('replay', Strings.get('cover_reset'), () => this.onRestoreCover())
+                    this.coverIconAction('profileFolder', Strings.get('select_folder'), () => { void this.chooseCover(); })
+                    this.coverIconAction('replay', Strings.get('cover_reset'), () => { void this.restoreCover(); })
                   }.justifyContent(FlexAlign.Center)
                   Blank().height(4)
                   // C-1/C-2/C-5：上游 `BookTypeDropdown` 是 `ExposedDropdownMenuBox`

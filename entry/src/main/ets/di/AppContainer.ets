@@ -243,6 +243,8 @@ import { SaveBookContentProcessUseCase } from '../domain/usecase/SaveBookContent
 import { ApplyBookshelfAutoGroupPlanUseCase } from '../domain/usecase/ApplyBookshelfAutoGroupPlanUseCase';
 import { VerifyBookmarkTargetUseCase } from '../domain/usecase/VerifyBookmarkTargetUseCase';
 import { RelocateMarkingTargetUseCase } from '../domain/usecase/RelocateMarkingTargetUseCase';
+import { SaveBookInfoUseCase } from '../domain/usecase/SaveBookInfoUseCase';
+import { SaveBookCoverUseCase } from '../domain/usecase/SaveBookCoverUseCase';
 import { BatchCacheDownloadUseCase } from '../domain/usecase/BatchCacheDownloadUseCase';
 import { ImportBookshelfUseCase } from '../domain/usecase/ImportBookshelfUseCase';
 import { ExportBookshelfUseCase } from '../domain/usecase/ExportBookshelfUseCase';
@@ -1953,6 +1955,26 @@ export class AppContainer {
     return this.saveMarkingInstance;
   }
 
+
+  private saveBookInfoInstance: SaveBookInfoUseCase | undefined = undefined;
+
+  /** 保存书籍信息（上游 `BookInfoEditViewModel.save()`）。编辑容器与详情页共用这一份。 */
+  get saveBookInfo(): SaveBookInfoUseCase {
+    if (this.saveBookInfoInstance === undefined) {
+      this.saveBookInfoInstance = new SaveBookInfoUseCase(this.book);
+    }
+    return this.saveBookInfoInstance;
+  }
+
+  private saveBookCoverInstance: SaveBookCoverUseCase | undefined = undefined;
+
+  /** 保存书籍封面（选图 / 换地址 / 恢复默认），详情页与编辑页共用。 */
+  get saveBookCover(): SaveBookCoverUseCase {
+    if (this.saveBookCoverInstance === undefined) {
+      this.saveBookCoverInstance = new SaveBookCoverUseCase(this.book);
+    }
+    return this.saveBookCoverInstance;
+  }
 
   private changeBookSourceInstance: ChangeBookSourceUseCase | undefined = undefined;
 
