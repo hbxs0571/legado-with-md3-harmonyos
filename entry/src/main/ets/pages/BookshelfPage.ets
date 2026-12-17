@@ -55,6 +55,11 @@ import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
 import { argbToColorHex, hexToArgb, deriveTagBgColor, baseHueFromHex, generateTagColors } from '../lib/TagColorUtils';
 import { TagGroupRuleRepository } from '../data/repository/TagGroupRuleRepository';
 import { TagGroupRule } from '../model/TagGroupRule';
+// 批5：标签分组规则的三/四支业务回调（保存/复制/粘贴/同步）改走
+// `TagGroupRuleViewModel`，对齐上游 `GroupManageSheet.kt:261-280` 与 `:185-189`。
+// 编辑字段（分组名/表达式）仍是面板局部态（上游 `TagGroupRuleEditSheet.kt:56-58` 的 remember）。
+import { TagGroupRuleViewModel } from '../viewmodel/TagGroupRuleViewModel';
+import { TagGroupRuleEffect, TagGroupRuleItemUi, tagGroupRuleIntentCopyRule, tagGroupRuleIntentSaveRule, tagGroupRuleIntentSyncGroups } from '../domain/contract/TagGroupRuleContract';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   PRIVATE_UNLOCK_EVERY_TIME, PrivateAccessRepository, PrivateBiometricStatus,
@@ -345,6 +350,9 @@ export struct BookshelfPage {
   @State groupUiState: GroupUiStateModel = new GroupUiStateModel();
   /** 批6：分组管理容器，`aboutToAppear` 建、`aboutToDisappear` 释放。 */
   private groupModel: GroupViewModel | undefined = undefined;
+  /** 批5：标签分组规则容器，`aboutToAppear` 建、`aboutToDisappear` 释放。
+   *  编辑字段由面板局部态持有（对齐上游 remember），VM 只管保存/复制/粘贴/同步四支业务。 */
+  private tagRuleModel: TagGroupRuleViewModel | undefined = undefined;
   @State showSearch: boolean = false;
   @State @Watch('onBookshelfDataDirty') searchQuery: string = '';
   @State collapsedHeader: boolean = false;
@@ -621,6 +629,8 @@ export struct BookshelfPage {
     this.bindGroupEditorModel();
     // 批6：分组管理容器同理。
     this.bindGroupModel();
+    // 批5：标签分组规则容器同理（保存/复制/粘贴/同步四支走 VM）。
+    this.bindTagRuleModel();
     // 初始值就是「加载中」时 @Watch 不会触发，这里补一次。
     if (this.bookshelfLoading) { this.titleCharMode = true; }
   }
@@ -641,6 +651,10 @@ export struct BookshelfPage {
     if (this.groupModel !== undefined) {
       this.groupModel.dispose();
       this.groupModel = undefined;
+    }
+    if (this.tagRuleModel !== undefined) {
+      this.tagRuleModel.dispose();
+      this.tagRuleModel = undefined;
     }
   }
 
@@ -747,6 +761,25 @@ export struct BookshelfPage {
     const context = this.getUIContext().getHostContext();
     if (model === undefined || context === undefined) { return; }
     model.onIntent(context, intent);
+  }
+
+  /**
+   * 批5：建标签分组规则容器并绑 sink。
+   *
+   * 上游 `GroupManageSheet.kt:82` 用 `koinViewModel()` 取 `TagGroupRuleViewModel`；
+   * 保存/复制/粘贴/同步四支业务走它，编辑字段仍是面板局部态（上游 remember）。
+   */
+  private bindTagRuleModel(): void {
+    if (this.tagRuleModel !== undefined) { return; }
+    const model = new TagGroupRuleViewModel();
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) { model.initialize(context as Context); }
+    model.bindEffectSink((effect: TagGroupRuleEffect): void => {
+      if (effect.kind === 'ShowMessage' && effect.message.length > 0) {
+        this.onUnavailableAction(effect.message);
+      }
+    });
+    this.tagRuleModel = model;
   }
 
   /**
@@ -2144,7 +2177,11 @@ export struct BookshelfPage {
       return;
     }
     if (key === 'sync_tag_rule') {
-      this.onApplyTagGroupRules();
+      // 上游 `GroupManageSheet.kt:185-189`：同步菜单走 `TagGroupRuleIntent.SyncGroups`。
+      const model = this.tagRuleModel;
+      if (model !== undefined) { model.onIntent(tagGroupRuleIntentSyncGroups()); }
+      // VM 负责整表重算落库 + 分组表 reload；这里只刷新 Index.books 内存态。
+      void this.onApplyTagGroupRules();
       return;
     }
     // C-15：上游 tag_group_add_rule 打开的是独立的 TagGroupRuleEditSheet，
@@ -2482,15 +2519,11 @@ export struct BookshelfPage {
     };
   }
 
-  /** 拷贝当前规则到剪贴板（上游 TagGroupRuleViewModel.copyRule）。 */
-  private async copyCurrentTagRule(): Promise<void> {
-    try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, JSON.stringify(this.currentTagRule()));
-      await pasteboard.getSystemPasteboard().setData(data);
-      this.onUnavailableAction('规则已复制');
-    } catch (error) {
-      this.onUnavailableAction('规则复制失败');
-    }
+  /** 拷贝当前规则到剪贴板（上游 `TagGroupRuleIntent.CopyRule` → VM.copyRule）。 */
+  private copyCurrentTagRule(): void {
+    const model = this.tagRuleModel;
+    if (model === undefined) { return; }
+    model.onIntent(tagGroupRuleIntentCopyRule(this.currentTagRule()));
   }
 
   /** 粘贴规则：分组名与表达式一并回填（上游 pasteRule 后两者都赋值）。 */
@@ -2499,15 +2532,12 @@ export struct BookshelfPage {
       this.onUnavailableAction('未获得剪贴板授权');
       return;
     }
-    try {
-      const data = await pasteboard.getSystemPasteboard().getData();
-      if (data.getRecordCount() === 0) { this.onUnavailableAction('剪贴板没有内容'); return; }
-      const parsed = JSON.parse(data.getRecord(0).toPlainText()) as TagGroupRule;
-      if (typeof parsed.pattern === 'string') { this.tagRulePattern = parsed.pattern; }
-      if (typeof parsed.groupName === 'string') { this.tagRuleName = parsed.groupName; }
-    } catch (error) {
-      this.onUnavailableAction(Strings.get('wrong_format'));
-    }
+    const model = this.tagRuleModel;
+    if (model === undefined) { return; }
+    const parsed = await model.pasteRule();
+    if (parsed === undefined) { return; }
+    this.tagRulePattern = parsed.pattern;
+    this.tagRuleName = parsed.groupName;
   }
 
   /**
@@ -2525,24 +2555,23 @@ export struct BookshelfPage {
       this.onUnavailableAction('正则表达式不合法');
       return;
     }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const rules = await appContainer().tagGroupRule.load(context);
+    const model = this.tagRuleModel;
+    if (model === undefined) { return; }
     const isNew = this.editingTagRuleId <= 0;
+    // 上游 id: Long = System.currentTimeMillis()；order 取当前条数（新规则）
+    // 或沿用既有规则 order（编辑），由 `TagGroupRuleViewModel.saveRule` insert/update 后整表重算。
+    const rule = this.currentTagRule();
     if (isNew) {
-      // 上游 id: Long = System.currentTimeMillis()，order 取当前条数。
-      rules.push({ id: Date.now(), pattern: pattern, groupName: name, order: rules.length });
+      rule.id = Date.now();
+      rule.order = model.currentState().items.length;
     } else {
-      const index = rules.findIndex((rule: TagGroupRule) => rule.id === this.editingTagRuleId);
-      if (index >= 0) {
-        const existing = rules[index];
-        rules[index] = { id: existing.id, pattern: pattern, groupName: name, order: existing.order };
-      } else {
-        rules.push({ id: this.editingTagRuleId, pattern: pattern, groupName: name, order: rules.length });
-      }
+      const existing = model.currentState().items.find(
+        (item: TagGroupRuleItemUi): boolean => item.rule.id === this.editingTagRuleId);
+      if (existing !== undefined) { rule.order = existing.rule.order; }
     }
-    await appContainer().tagGroupRule.save(context, rules);
+    model.onIntent(tagGroupRuleIntentSaveRule(rule, isNew));
     this.showTagRuleEdit = false;
+    // VM 内部已整表重算并落库；这里只刷新 Index.books 内存态（幂等：只加不减、已在组跳过）。
     await this.onApplyTagGroupRules();
   }
 
