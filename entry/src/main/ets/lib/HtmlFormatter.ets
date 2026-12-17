@@ -345,3 +345,20 @@ function collectText(node: HtmlNode, parts: string[]): void {
   }
   for (const child of node.children) { collectText(child, parts); }
 }
+
+/**
+ * 对齐上游 `Jsoup.parse(html).text()`：取完整文档的纯文本。
+ *
+ * 用于 RSS 阅读页「朗读」——上游 `RssReadRouteScreen.kt:358-363` 取
+ * `document.documentElement.outerHTML` 后 `Jsoup.parse(html).text()` 交给 TTS。
+ * 与 `formatDisplayText` 的区别：不做段首缩进、不过滤「书名/作者」行，只做三件事——
+ * ① 删掉 script/style/noscript（Jsoup 的 `Element.text()` 不计 DataNode 内容）；
+ * ② 解实体（parseBodyFragment 的文本节点已 decodeEntities）；
+ * ③ 压缩连续空白为单个空格并 trim（`textOf` 的语义）。
+ */
+export function htmlToPlainText(html: string): string {
+  if (html === undefined || html === null || html.trim().length === 0) { return ''; }
+  const body: HtmlNode = parseBodyFragment(html);
+  removeByTagNames(body, DROP_TAGS);
+  return textOf(body);
+}

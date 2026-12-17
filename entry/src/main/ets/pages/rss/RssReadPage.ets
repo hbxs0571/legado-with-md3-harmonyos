@@ -25,7 +25,8 @@ import { RssArticle } from '../../model/RssArticle';
 import { ReadRssViewModel } from '../../viewmodel/ReadRssViewModel';
 import { ReadRssUiState, ReadRssEffect,
   readRssIntentInit, readRssIntentRefresh, readRssIntentAddFavorite,
-  readRssIntentUpdateRedirectPolicy, readRssIntentOpenUrl } from '../../domain/contract/ReadRssContract';
+  readRssIntentUpdateRedirectPolicy, readRssIntentOpenUrl,
+  readRssIntentReadAloud, readRssIntentStopReadAloud } from '../../domain/contract/ReadRssContract';
 import { RssService } from '../../bookSource/RssService';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import {
@@ -35,6 +36,7 @@ import {
 } from '../../bookSource/RssRedirectPolicy';
 import { AppLog } from '../../lib/AppLog';
 import { Strings } from '../../lib/Strings';
+import { htmlToPlainText } from '../../lib/HtmlFormatter';
 
 /** 上游 `BLANK_HTML`。 */
 const BLANK_HTML: string = 'about:blank';
@@ -111,6 +113,8 @@ export struct RssReadPage {
   @State private pendingRedirectFrom: string = '';
   @State private askRedirectVisible: boolean = false;
   @State private starred: boolean = false;
+  /** 上游 `isSpeakingState`（ReadRssViewModel.kt:85-86）：朗读中时菜单项显示「停止朗读」。 */
+  @State private isSpeaking: boolean = false;
   @State private logText: string = '';
   @State private loadError: string = '';
 
@@ -168,6 +172,7 @@ export struct RssReadPage {
     this.pageTitle = state.pageTitle;
     this.starred = state.starred;
     this.redirectPolicy = state.redirectPolicy;
+    this.isSpeaking = state.isSpeaking;
     this.directUrl = state.directUrl;
     this.loadedDirectly = state.loadedDirectly;
     this.loadError = state.loadError;
@@ -188,6 +193,57 @@ export struct RssReadPage {
       : BLANK_HTML;
     this.controller.loadData(this.content, 'text/html', 'UTF-8',
       baseUrl.length > 0 ? baseUrl : BLANK_HTML);
+  }
+
+  /**
+   * 取 WebView 当前文档全文朗读。
+   *
+   * 对齐上游 `RssReadRouteScreen.kt:358-364`：
+   * 上游用 evaluateJavascript 取 document.documentElement.outerHTML，再 unescapeJson +
+   * 去首尾引号 + `Jsoup.parse().text()` 交给 readAloud。本地用 `runJavaScript` 取同一内容，
+   * `htmlToPlainText` 等价 `Jsoup.parse().text()`，`unwrapJsonString` 兼容上游那一步的
+   * 转义外壳；取不到或空白时退到内联正文，仍为空则提示。
+   */
+  private readAloudFromWeb(): void {
+    this.controller.runJavaScript('document.documentElement.outerHTML').then((value: string): void => {
+      let text = htmlToPlainText(this.unwrapJsonString(value));
+      if (text.length === 0) {
+        text = htmlToPlainText(this.content);
+      }
+      if (text.length === 0) {
+        this.toast('暂无可朗读的内容');
+        return;
+      }
+      this.vm.onIntent(readRssIntentReadAloud(text));
+    }).catch((): void => {
+      // runJavaScript 失败时退回内联正文（防御性兜底，未实测触发条件）。
+      const text = htmlToPlainText(this.content);
+      if (text.length === 0) {
+        this.toast('暂无可朗读的内容');
+        return;
+      }
+      this.vm.onIntent(readRssIntentReadAloud(text));
+    });
+  }
+
+  /**
+   * 拆掉 evaluateJavascript 风格的 JSON 字符串外壳，对齐上游
+   * `StringEscapeUtils.unescapeJson(it).replace("^\"|\"$".toRegex(), "")`（:361）。
+   * 鸿蒙 runJavaScript 的返回形态本轮未实测；本函数只在首尾都恰好是引号且能被
+   * JSON.parse 解出字符串时才解包，对 outerHTML（以 `<html>` 开头）不会误伤，
+   * 作为兼容两种返回形态的兜底。
+   */
+  private unwrapJsonString(value: string): string {
+    const trimmed = value.trim();
+    if (trimmed.length < 2 || trimmed.charAt(0) !== '"' || trimmed.charAt(trimmed.length - 1) !== '"') {
+      return value;
+    }
+    try {
+      const parsed: string = JSON.parse(trimmed) as string;
+      return parsed.length > 0 ? parsed : value;
+    } catch (_error) {
+      return value;
+    }
   }
 
   /** 换掉桥上的空实现（对齐 `RichIntro.aboutToAppear` 的做法）。 */
@@ -388,10 +444,15 @@ export struct RssReadPage {
         }
         this.toast(`链接：${target}`);
       })
-      this.menuItem(Strings.get('read_aloud'), () => {
+      this.menuItem(Strings.get(this.isSpeaking ? 'aloud_stop' : 'read_aloud'), () => {
         this.showMenu = false;
-        // 上游取 outerHTML → 去标签 → TTS；本地 TTS 在阅读器内，RSS 页无朗读通道。
-        this.toast('朗读暂未接入');
+        // 对齐上游 RssReadRouteScreen.kt:353-366：朗读中则停止，否则取
+        // document.documentElement.outerHTML → Jsoup.parse().text() → viewModel.readAloud。
+        if (this.isSpeaking) {
+          this.vm.onIntent(readRssIntentStopReadAloud());
+        } else {
+          this.readAloudFromWeb();
+        }
       })
       if ((this.rules.loginUrl ?? '').length > 0) {
         this.menuItem(Strings.get('login'), () => {

@@ -58,6 +58,17 @@ export class SelectionSpeaker {
     return SelectionSpeaker.instance;
   }
 
+  /**
+   * 创建一个独立播报器实例。
+   *
+   * 上游 `ReadRssViewModel.kt:358-369` 的 `tts = TTS()` 是**专属实例**，与划词朗读的
+   * `ReadBookController.kt:471 TTS()` 各自独立——两处同时朗读互不打断。RSS 朗读若复用
+   * 单例会与划词朗读互相 `QUEUE_FLUSH`，故这里开独立实例（对齐上游，不做共享）。
+   */
+  static create(): SelectionSpeaker {
+    return new SelectionSpeaker();
+  }
+
   /** 是否正在播报选中内容。 */
   isSpeaking(): boolean {
     return this.speaking;
@@ -95,6 +106,37 @@ export class SelectionSpeaker {
       this.onStateChange(false);
     }
     this.scheduleShutdown();
+  }
+
+  /**
+   * 立即停止并释放引擎，对齐上游 `TTS.clearTts()`（`ReadRssViewModel.kt:388-391 onCleared`）。
+   * 与 `stop()` 的区别：`stop()` 只停播并排 60s 延迟释放，`release()` 直接 shutdown、
+   * 清掉所有回调与创建中的 Promise，用于页面销毁时彻底释放，避免回调打到已销毁的 VM。
+   */
+  release(): void {
+    this.generation++;
+    this.queue = [];
+    this.index = 0;
+    this.activeRequestId = '';
+    this.pendingChunks = [];
+    this.pendingChunkIndex = 0;
+    this.cancelShutdown();
+    this.onStateChange = (_speaking: boolean): void => {};
+    this.onError = (_message: string): void => {};
+    const engine = this.engine;
+    if (engine !== null) {
+      try {
+        engine.shutdown();
+      } catch (error) {
+        const failure = error as BusinessError;
+        console.warn(`[SelectionSpeaker] release shutdown 失败: ${failure.message}`);
+      }
+      this.engine = null;
+    }
+    this.engineCreating = null;
+    if (this.speaking) {
+      this.speaking = false;
+    }
   }
 
   /** 对齐上游 `StringExtensions.kt:88-91 splitNotBlank("\n")`：按换行切、trim、丢空段。 */

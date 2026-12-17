@@ -35,6 +35,7 @@ import { RssService } from '../bookSource/RssService';
 import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import { SelectionSpeaker } from '../readaloud/SelectionSpeaker';
 import {
   ReadRssArgs, ReadRssEffect, ReadRssIntent, ReadRssUiState,
   emptyReadRssUiState, readRssEffectFinish, readRssEffectToast,
@@ -62,6 +63,11 @@ export class ReadRssViewModel {
   /** 上游 `rssSource != null` 判定：找不到订阅源时 refresh 要提示「订阅源不存在」。 */
   private hasSource: boolean = false;
   private taskChain: Promise<void> = Promise.resolve();
+  /**
+   * 上游 `ReadRssViewModel.kt:74 tts: TTS?`：RSS 页专属播报器，与划词朗读各自独立。
+   * 首次 readAloud 时才创建（对齐上游 :358 `if (tts == null)`），dispose 时 release。
+   */
+  private tts: SelectionSpeaker | undefined = undefined;
 
   bindStateSink(sink: (state: ReadRssUiState) => void): void {
     this.stateSink = sink;
@@ -83,6 +89,11 @@ export class ReadRssViewModel {
 
   dispose(): void {
     this.stopReadAloud();
+    // 上游 `onCleared`（:388-391）tts?.clearTts()：销毁时立即释放引擎，不等 60s 空闲。
+    if (this.tts !== undefined) {
+      this.tts.release();
+      this.tts = undefined;
+    }
     this.stateSink = undefined;
     this.effectSink = undefined;
     this.context = undefined;
@@ -480,14 +491,31 @@ export class ReadRssViewModel {
     this.emit(readRssEffectToast('保存图片暂未接入'));
   }
 
-  /** 上游 `readAloud`（:356-372）：TTS 在阅读器内，RSS 页无朗读通道，按平台边界提示。 */
+  /**
+   * 上游 `readAloud`（:356-372）：首次调用创建专属 TTS 并挂 speakStateListener，
+   * onStart→isSpeaking=true、onDone→false，然后 `tts.speak(text)`。
+   * 本地等价：`SelectionSpeaker.create()` 独立实例（不与划词朗读互相打断），
+   * onStateChange 回调驱动 isSpeaking（上游 onStart/onDone 的合并）。
+   */
   private readAloud(text: string): void {
     if (text.length === 0) { return; }
-    this.emit(readRssEffectToast('朗读暂未接入'));
+    if (this.tts === undefined) {
+      const speaker = SelectionSpeaker.create();
+      speaker.onStateChange = (speaking: boolean): void => { this.patch({ isSpeaking: speaking }); };
+      speaker.onError = (message: string): void => {
+        this.patch({ isSpeaking: false });
+        this.emit(readRssEffectToast(message));
+      };
+      this.tts = speaker;
+    }
+    this.tts.speak(text);
   }
 
-  /** 上游 `stopReadAloud`（:374-377）。 */
+  /** 上游 `stopReadAloud`（:374-377）：`tts?.stop()` + isSpeaking=false。 */
   private stopReadAloud(): void {
+    if (this.tts !== undefined) {
+      this.tts.stop();
+    }
     this.patch({ isSpeaking: false });
   }
 
