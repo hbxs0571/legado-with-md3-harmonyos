@@ -719,8 +719,10 @@ export const READER_ACTION_OPTIONS: ReaderActionOption[] = [
   { id: 'replace_badge', label: '文本处理标记', scopeLabel: '', migrated: false },
   { id: 'translate', label: '翻译', scopeLabel: '', migrated: false },
   { id: 'refresh_current', label: '刷新当前章节', scopeLabel: '', migrated: true },
-  { id: 'multi_role_read', label: '多人朗读', scopeLabel: '', migrated: false },
-  { id: 'multi_role_cast', label: '多人配音', scopeLabel: '', migrated: false },
+  // 上游 `ReadMenuActionDefs.kt:470-477`：两个动作都是直接翻转朗读设置开关，
+  // 分发见 `ReaderTopActionController.selectBottomAction`。
+  { id: 'multi_role_read', label: '多人朗读', scopeLabel: '', migrated: true },
+  { id: 'multi_role_cast', label: '多人配音', scopeLabel: '', migrated: true },
   { id: 'cast_table', label: '配音表', scopeLabel: '', migrated: false },
   { id: 'ai_cast', label: 'AI角色配音', scopeLabel: '', migrated: false }
 ];

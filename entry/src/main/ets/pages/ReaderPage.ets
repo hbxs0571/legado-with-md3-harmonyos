@@ -1359,6 +1359,12 @@ export struct ReaderPage {
    * ——点它直接翻转朗读设置里的 `multiRoleCast`，不另开面板。
    */
   onToggleMultiRoleCast: () => void = () => {};
+  /**
+   * 阅读菜单「多人朗读」：上游 `ReadMenuActionDefs.kt:470-472`
+   * `def("multi_role_read", isActive = state.useMultiSpeaker) { onIntent(ReadBookIntent.SetUseMultiSpeaker(!state.useMultiSpeaker)) }`
+   * ——点它直接翻转朗读设置里的 `useMultiSpeaker`，不另开面板。
+   */
+  onToggleUseMultiSpeaker: () => void = () => {};
   /** 打开人物配音页（上游 `ReadBookIntent.OpenBookVoiceCasting`）。 */
   onOpenVoiceCasting: () => void = () => {};
   /** 打开 AI 对话（上游 `ReadMenuActionDefs.kt:463` 的 ai_chat → `ReadBookIntent.OpenAiChat`）。 */
@@ -1816,6 +1822,8 @@ export struct ReaderPage {
   setOnToggleEyeProtection(next: () => void): void { this.onToggleEyeProtection = next; }
   getOnToggleMultiRoleCast(): () => void { return this.onToggleMultiRoleCast; }
   setOnToggleMultiRoleCast(next: () => void): void { this.onToggleMultiRoleCast = next; }
+  getOnToggleUseMultiSpeaker(): () => void { return this.onToggleUseMultiSpeaker; }
+  setOnToggleUseMultiSpeaker(next: () => void): void { this.onToggleUseMultiSpeaker = next; }
   getOnToggleNightMode(): () => void { return this.onToggleNightMode; }
   setOnToggleNightMode(next: () => void): void { this.onToggleNightMode = next; }
   getOnToggleReadAloud(): () => void { return this.onToggleReadAloud; }

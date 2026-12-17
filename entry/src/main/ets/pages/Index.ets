@@ -1543,6 +1543,8 @@ struct Index {
   @State aloudChapterLength: number = 0;
   /** 定时到点后已装臂「读完本章再停」（对齐上游 finishChapterAtIndex）。 */
   private aloudFinishChapterArmed: boolean = false;
+  /** 朗读重启代次：并发触发两次重启时，旧一次在 await 后自行作废，不叠音。 */
+  private aloudRestartGeneration: number = 0;
   private readerSettingsLoaded: boolean = false;
   private readerSettingsRevision: number = 0;
   private readerSessionLastSaveTime: number = 0;
@@ -7749,7 +7751,92 @@ struct Index {
     this.readAloudSettings = updated;
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
-    this.showUnavailableAction(updated.multiRoleCast ? '已开启多角色分配' : '已关闭多角色分配');
+    // 上游 `ReadAloudDelegate.kt:575-604 setMultiRoleCast`：正在朗读时按新管线重启
+    // （resumePlaying 取当前是否 PLAYING，位置取当前朗读位置）。
+    if (this.readAloudActive) {
+      await this.restartReadAloudWithNewPipeline(this.aloudStateNum === ReadAloudState.PLAYING,
+        this.readAloudSpan.start);
+    }
+  }
+
+  /**
+   * 阅读菜单「多人朗读」：上游 `ReadMenuActionDefs.kt:470-472` 的 `multi_role_read`
+   * 直接翻转朗读设置里的 `useMultiSpeaker`；朗读中切换时按 `setUseMultiSpeaker` 重启。
+   */
+  private async toggleReaderUseMultiSpeaker(): Promise<void> {
+    const updated = copyReadAloudSettings(this.readAloudSettings);
+    updated.useMultiSpeaker = !updated.useMultiSpeaker;
+    this.readAloudSettings = updated;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) { await appContainer().readAloudSettings.save(context, updated); }
+    if (this.readAloudActive) {
+      await this.restartReadAloudWithNewPipeline(this.aloudStateNum === ReadAloudState.PLAYING,
+        this.readAloudSpan.start);
+    }
+  }
+
+  /**
+   * 上游 `ReadAloudDelegate.kt:643-663 restartReadAloudWithNewPipeline`：
+   * 阅读页没有可见输入窗口时直接返回；否则停旧管线、按新设置重新 adopt 快照并重念。
+   * `play=false` 时载入后停在 PAUSED，不发声（上游 `newReadAloud` 末尾 `pageChanged = true`）。
+   */
+  private async restartReadAloudWithNewPipeline(resumePlaying: boolean,
+    chapterPosition: number): Promise<void> {
+    if (this.visibleBodyTextProvider === undefined) { return; }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    const generation: number = ++this.aloudRestartGeneration;
+    ReadAloudPreSynthesizer.cancel();
+    // 重启前先把当前朗读位置落盘：stop() 会把 span 清成 -1，onStateChange 里
+    // 的 updateProgress 会跳过。其余收尾（upReadTime/uploadProgress/finishReadTime）
+    // 由 stop() 触发的 onStateChange(IDLE) 完成，与上游 stop 的收尾序列一致。
+    if (chapterPosition >= 0) {
+      ReadAloudBookSession.updateProgress(chapterPosition, true);
+    }
+    this.readAloudPlayer.stop();
+    this.clearAloudTimer();
+    ReadAloudBackgroundTask.end();
+    this.readAloudActive = false;
+    this.aloudStateNum = ReadAloudState.IDLE;
+    ReadAloudBookSession.reset();
+    const settings: ReadAloudSettingsSnapshot = this.readAloudSettings;
+    try {
+      const httpRate = settings.ttsFollowSys ? 5 : settings.ttsSpeechRate;
+      await this.configureHttpSource(context, httpRate);
+      if (generation !== this.aloudRestartGeneration) { return; }
+      // 重启等价于新服务起手：重新挂一次唤醒锁与电话监听（已持有则幂等）。
+      ReadAloudPlatformHooks.apply(context, settings.readAloudWakeLock, settings.ignoreAudioFocus,
+        settings.pauseReadAloudWhilePhoneCalls,
+        (): void => { this.readAloudPlayer.pause(); },
+        (): void => { this.readAloudPlayer.play(); })
+        .catch((error: Error): void => {
+          console.warn(`[ReadAloud] 系统资源挂载失败：${error.message}`);
+        });
+      HttpTtsPlayer.getInstance().setIgnoreAudioFocus(settings.ignoreAudioFocus);
+      const captured: ReadAloudSessionSnapshot =
+        ReadAloudBookSession.captureReader() ?? defaultReadAloudSessionSnapshot();
+      const request: ReadAloudSessionSnapshot = {
+        book: this.selectedBook,
+        bookSource: this.readerBookSource(),
+        chapterIndex: this.selectedBook.chapterIndex ??
+          appContainer().book.cachedChapterTitles(this.selectedBook).indexOf(this.selectedChapter),
+        chapterPosition: Math.max(0, chapterPosition),
+        input: captured.input,
+        pagination: captured.pagination,
+        environment: captured.environment,
+        generation: captured.generation,
+        titleMode: captured.titleMode,
+        paragraphIndent: captured.paragraphIndent,
+        textFullJustify: captured.textFullJustify,
+        styleName: captured.styleName,
+        headerExtent: captured.headerExtent,
+        footerExtent: captured.footerExtent
+      };
+      ReadAloudBookSession.adopt(request);
+      await this.runAloudChapter(context, settings, Math.max(0, chapterPosition), resumePlaying);
+    } catch (error) {
+      this.showUnavailableAction(error instanceof Error ? `朗读重启失败：${error.message}` : '朗读重启失败');
+    }
   }
 
   private setReaderBottomActionText(enabled: boolean): void {
@@ -14594,7 +14681,7 @@ private canWriteInto(dir: string): boolean {
    * 续章与首章在服务侧没有第二套实现。
    */
   private async runAloudChapter(context: Context, settings: ReadAloudSettingsSnapshot,
-    startPosition: number = -1): Promise<void> {
+    startPosition: number = -1, autoplay: boolean = true): Promise<void> {
     try {
       const aloudBookUrl: string = this.selectedBook.contentPath ?? '';
       const aloudChapterIndex: number = this.selectedBook.chapterIndex ??
@@ -14688,7 +14775,10 @@ private canWriteInto(dir: string): boolean {
           // `upReadTime()` → `updateProgress(forceSave = true)` → `uploadProgress()` → `finishReadTime()`。
           // 暂停是「用户离开了」的强信号，所以强制落盘并结算时长，不等 1 秒节流。
           ReadAloudBookSession.upReadTime();
-          ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+          // stop() 的 clearSpan 已把 span.start 置为 -1，不能拿 -1 去写进度（会被 clamp 成 0 写回章首）。
+          if (this.readAloudSpan.start >= 0) {
+            ReadAloudBookSession.updateProgress(this.readAloudSpan.start, true);
+          }
           ReadAloudBookSession.uploadProgress();
           ReadAloudBookSession.finishReadTime();
         }
@@ -14752,9 +14842,16 @@ private canWriteInto(dir: string): boolean {
       const bgm = this.ensureReadAloudBgm(context);
       bgm.onChapter(aloudBookUrl, aloudChapterIndex, BgmSceneStore.positionsToOrdinals(body));
       this.syncReadAloudBgmAt(this.readAloudPlayer.unitStarts()[startIndex] ?? 0);
-      this.readAloudPlayer.play();
+      // 上游 `BaseReadAloudService.newReadAloud()` 末尾 `if (play) play() else pageChanged = true`：
+      // autoplay=false（多角色/多人朗读重启时原本处于暂停）只载入队列停在暂停态，不发声。
+      if (autoplay) {
+        this.readAloudPlayer.play();
+        this.aloudStateNum = ReadAloudState.PLAYING;
+      } else {
+        this.aloudStateNum = ReadAloudState.PAUSED;
+        this.pauseReadAloudBgm();
+      }
       this.readAloudActive = true;
-      this.aloudStateNum = ReadAloudState.PLAYING;
       this.scheduleAloudTimer();
       // 批7：控制条按键接到已有面板操作；先激活长时任务/AVSession 再写元数据。
       const handlers: ReadAloudControlHandlers = {
@@ -14772,7 +14869,7 @@ private canWriteInto(dir: string): boolean {
       ReadAloudBackgroundTask.setControlHandlers(handlers);
       await ReadAloudBackgroundTask.begin(context);
       ReadAloudBackgroundTask.updateMeta(this.selectedBook.title, this.selectedChapter);
-      ReadAloudBackgroundTask.updateState(this.readAloudPlayer.state());
+      ReadAloudBackgroundTask.updateState(autoplay ? this.readAloudPlayer.state() : ReadAloudState.PAUSED);
     } catch (error) {
       this.showUnavailableAction(error instanceof Error ? `朗读启动失败：${error.message}` : '朗读启动失败');
     }
@@ -15464,6 +15561,8 @@ private canWriteInto(dir: string): boolean {
 
   private async onAloudSettingsChange(settings: ReadAloudSettingsSnapshot): Promise<void> {
     const previousBgmAssign: boolean = this.readAloudSettings.bgmAssign;
+    const previousMultiRoleCast: boolean = this.readAloudSettings.multiRoleCast;
+    const previousUseMultiSpeaker: boolean = this.readAloudSettings.useMultiSpeaker;
     this.readAloudSettings = settings;
     this.readAloudPlayer.setParagraphInterval(settings.ttsParagraphInterval);
     this.readAloudPlayer.setPreSynthesisConcurrency(settings.preSynthesisConcurrency);
@@ -15484,6 +15583,13 @@ private canWriteInto(dir: string): boolean {
     }
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) { await appContainer().readAloudSettings.save(context, settings); }
+    // 上游 `setMultiRoleCast` / `setUseMultiSpeaker`：朗读中切换要按新管线重启。
+    if (this.readAloudActive &&
+      (settings.multiRoleCast !== previousMultiRoleCast ||
+        settings.useMultiSpeaker !== previousUseMultiSpeaker)) {
+      await this.restartReadAloudWithNewPipeline(this.aloudStateNum === ReadAloudState.PLAYING,
+        this.readAloudSpan.start);
+    }
   }
 
   private async updateReadingProgress(
@@ -17392,6 +17498,7 @@ private canWriteInto(dir: string): boolean {
             onToggleNightMode: () => this.toggleReaderNightMode(),
             onToggleEyeProtection: () => this.toggleEyeProtection(),
             onToggleMultiRoleCast: () => { void this.toggleReaderMultiRoleCast(); },
+            onToggleUseMultiSpeaker: () => { void this.toggleReaderUseMultiSpeaker(); },
             onOpenVoiceCasting: () => this.openBookVoiceCastingPage(),
             onOpenAiChat: () => this.openReaderAiChat(),
             onMoreActionsChange: (actions: ReaderMoreActionConfig[]) => this.setReaderMoreActions(actions),

@@ -42,6 +42,8 @@ export class ReadAloudBackgroundTask {
   private static session: avSession.AVSession | null = null;
   private static runningContext: Context | null = null;
   private static bgRunning: boolean = false;
+  /** 收尾进行中的 Promise：重入时复用，避免 stopBackgroundRunning/撤销通知被并发调用两次。 */
+  private static ending: Promise<void> | null = null;
   /** 朗读常驻通知是否已发布（用于 [cancelNotification] 的幂等判断）。 */
   private static notificationPublished: boolean = false;
   private static handlers: ReadAloudControlHandlers | null = null;
@@ -70,7 +72,23 @@ export class ReadAloudBackgroundTask {
   }
 
   /** 停止朗读：结束长时任务并销毁 AVSession（通知条随之消失）。 */
-  static async end(): Promise<void> {
+  static end(): Promise<void> {
+    // 停止会同时来自 stop() 触发的 onStateChange(IDLE) 和调用方显式收尾；
+    // 两路并发进入会让长时任务被 stop 两次（第二次报 9800005）、通知被撤销两次。
+    if (ReadAloudBackgroundTask.ending !== null) {
+      return ReadAloudBackgroundTask.ending;
+    }
+    const run = ReadAloudBackgroundTask.endInternal();
+    ReadAloudBackgroundTask.ending = run;
+    void run.finally((): void => {
+      if (ReadAloudBackgroundTask.ending === run) {
+        ReadAloudBackgroundTask.ending = null;
+      }
+    });
+    return run;
+  }
+
+  private static async endInternal(): Promise<void> {
     const context = ReadAloudBackgroundTask.runningContext;
     if (ReadAloudBackgroundTask.bgRunning && context !== null) {
       const message = await PlatformBackgroundTask.stop(context);

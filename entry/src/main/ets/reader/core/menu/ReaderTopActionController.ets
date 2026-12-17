@@ -86,6 +86,8 @@ export interface ReaderTopActionHost {
   setOnToggleEyeProtection(next: () => void): void;
   getOnToggleMultiRoleCast(): () => void;
   setOnToggleMultiRoleCast(next: () => void): void;
+  getOnToggleUseMultiSpeaker(): () => void;
+  setOnToggleUseMultiSpeaker(next: () => void): void;
   getOnToggleNightMode(): () => void;
   setOnToggleNightMode(next: () => void): void;
   getOnToggleReadAloud(): () => void;
@@ -349,6 +351,14 @@ export class ReaderTopActionController {
     this.host.setOnToggleMultiRoleCast(next);
   }
 
+  get onToggleUseMultiSpeaker(): () => void {
+    return this.host.getOnToggleUseMultiSpeaker();
+  }
+
+  set onToggleUseMultiSpeaker(next: () => void) {
+    this.host.setOnToggleUseMultiSpeaker(next);
+  }
+
   get onToggleNightMode(): () => void {
     return this.host.getOnToggleNightMode();
   }
@@ -531,7 +541,9 @@ export class ReaderTopActionController {
     else if (kind === 'more_actions') { this.moreActionMenuId = ''; this.overflowVisible = true; }
     else if (kind === 'charset') { this.openCharsetDialog(); }
     else if (kind === 'toc_rule') { this.onOpenTocRule(); }
-    // 上游 `ReadMenuActionDefs.kt:474-476`：点「多人配音」直接翻转开关（isActive 取 state.multiRoleCast）。
+    // 上游 `ReadMenuActionDefs.kt:470-477`：点「多人朗读」/「多人配音」都直接翻转开关
+    // （isActive 分别取 state.useMultiSpeaker / state.multiRoleCast）。
+    else if (kind === 'multi_role_read') { this.onToggleUseMultiSpeaker(); }
     else if (kind === 'multi_role_cast') { this.onToggleMultiRoleCast(); }
     // 上游 `ReadMenuActionDefs.kt:478`：`cast_table` 无条件派 OpenBookVoiceCasting。
     else if (kind === 'cast_table') { this.onOpenVoiceCasting(); }
@@ -581,13 +593,14 @@ export class ReaderTopActionController {
    * `auto_page = isAutoPage`、`translate = translationMode`、`multi_role_read = useMultiSpeaker`、
    * `multi_role_cast = multiRoleCast`，其余一律 false。
    *
-   * 本地有状态来源的是前四项（`readAloudActive` / `eyeProtectionActive` / `autoPageActive` /
-   * 朗读设置里的 `multiRoleCast`）；翻译与多角色朗读两项本地没有对应状态字段，恒 false。
+   * 本地有状态来源的是前五项（`readAloudActive` / `eyeProtectionActive` / `autoPageActive` /
+   * 朗读设置里的 `multiRoleCast` 与 `useMultiSpeaker`）；翻译本地没有对应状态字段，恒 false。
    */
   isReaderActionActive(kind: string): boolean {
     if (kind === 'autoPage' || kind === 'auto_page') { return this.autoPageActive; }
     if (kind === 'eye_protection') { return this.eyeProtectionActive; }
     if (kind === 'voice' || kind === 'read_aloud') { return this.readAloudActive; }
+    if (kind === 'multi_role_read') { return this.readAloudCapsuleSettings.useMultiSpeaker === true; }
     if (kind === 'multi_role_cast') { return this.readAloudCapsuleSettings.multiRoleCast === true; }
     return false;
   }
