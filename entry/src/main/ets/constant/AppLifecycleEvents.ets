@@ -38,10 +38,22 @@ export const APP_AUTO_BACKUP: string = 'autoBackup';
 /** 请求退出应用。上游对应 `utils/ContextExtensions.kt:266` 的 `exitProcess(0)`。 */
 export const APP_EXIT_REQUEST: string = 'exitApplication';
 
+/**
+ * 外部 `legado://` / `yuedu://` scheme 打开应用时携带的导入 URI。
+ *
+ * 上游靠 `AndroidManifest.xml:282-295` 给 `OnLineImportActivity` 注册 scheme intent-filter，
+ * 系统直接把 URI 交给那个透明 Activity；鸿蒙侧同一应用只有一个 `EntryAbility`，URI 从
+ * `onCreate`/`onNewWant` 的 `want.uri` 进来，而此时页面可能还没 `loadContent` 完。用粘性事件
+ * 把 URI 暂存到页面订阅-ready 之后再消费，对应上游「Activity 起来时 intent.data 已就位」。
+ * 属于平台适配层新增（上游不需要事件），不是「我觉得该加个事件」。
+ */
+export const APP_SCHEME_IMPORT: string = 'appSchemeImport';
+
 /** 全部本地生命周期 tag，供测试与调试面板枚举。 */
 export const APP_LIFECYCLE_EVENTS: string[] = [
   APP_PAUSE_READ_SESSION,
   APP_RESUME_READ_SESSION,
   APP_AUTO_BACKUP,
   APP_EXIT_REQUEST,
+  APP_SCHEME_IMPORT,
 ];

@@ -53,6 +53,17 @@
           {
             "entities": ["entity.system.home"],
             "actions": ["action.system.home"]
+          },
+          {
+            // 一键导入：对齐上游 `AndroidManifest.xml:287-295` 的 intent-filter。
+            // 上游用独立透明 Activity 接 `legado`/`yuedu` 两种 scheme；鸿蒙只有一个
+            // EntryAbility，所以两种 scheme 都注册在本 ability 上，URI 从 want.uri 进来。
+            "actions": ["action.system.view"],
+            "entities": ["entity.system.browsable"],
+            "uris": [
+              { "scheme": "legado" },
+              { "scheme": "yuedu" }
+            ]
           }
         ]
       }

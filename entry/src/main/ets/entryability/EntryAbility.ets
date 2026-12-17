@@ -1,4 +1,4 @@
-import { UIAbility, ConfigurationConstant, Configuration, AbilityConstant } from '@kit.AbilityKit';
+import { UIAbility, ConfigurationConstant, Configuration, AbilityConstant, Want } from '@kit.AbilityKit';
 import { EnvironmentCallback } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
@@ -25,7 +25,8 @@ import {
   APP_AUTO_BACKUP,
   APP_EXIT_REQUEST,
   APP_PAUSE_READ_SESSION,
-  APP_RESUME_READ_SESSION
+  APP_RESUME_READ_SESSION,
+  APP_SCHEME_IMPORT
 } from '../constant/AppLifecycleEvents';
 
 /**
@@ -85,7 +86,27 @@ function applySystemBar(context: Context, isDark: boolean): void {
 }
 
 export default class EntryAbility extends UIAbility {
-  onCreate(): void {
+  /**
+   * 外部 `legado://` / `yuedu://` scheme 入口。
+   *
+   * 上游 `AndroidManifest.xml:282-295` 给 `OnLineImportActivity` 注册了 intent-filter，
+   * 系统把 URI 塞进 `intent.data`；鸿蒙侧只有这一个 EntryAbility，`module.json5` 注册
+   * scheme 后 URI 走 `want.uri`。冷启动时 `onCreate` 早于页面 loadContent，热启动时应用
+   * 已在前台、页面已订阅——两种时序都用粘性事件覆盖（页面订阅时若 replay 有值会立即回调）。
+   */
+  private handleSchemeWant(want: Want): void {
+    const uri = want.uri;
+    if (uri === undefined || uri.length === 0) {
+      return;
+    }
+    if (!uri.startsWith('legado://') && !uri.startsWith('yuedu://')) {
+      return;
+    }
+    EventBus.postSticky(APP_SCHEME_IMPORT, uri);
+  }
+
+  onCreate(want: Want): void {
+    this.handleSchemeWant(want);
     // 应用上下文登记：domain/gateway 的实现类签名照上游写（不带 Context），
     // 通过 `appContext()` 取环境；这里是全应用最早能拿到 UIAbilityContext 的位置。
     setAppContext(this.context);
@@ -139,6 +160,14 @@ export default class EntryAbility extends UIAbility {
     // 启动清扫 epub-assets 与 pdf-pages 两个目录下的孤儿目录（批 5 / 批 7）：fire-and-forget，不阻塞首屏；
     // 读不到在架书（搬迁未完）时 clearOrphanLocalAssets 内部空集合会直接返回，不会误删在用的图。
     appContainer().book.clearOrphanLocalAssets(this.context).catch(() => {});
+  }
+
+  /**
+   * 应用已在运行时再次被 scheme URI 拉起（冷启动走 `onCreate` 的 want，热启动走这里）。
+   * 两个入口都发同一个粘性事件，页面侧只订阅一次即可。
+   */
+  onNewWant(want: Want): void {
+    this.handleSchemeWant(want);
   }
 
   onBackground(): void {

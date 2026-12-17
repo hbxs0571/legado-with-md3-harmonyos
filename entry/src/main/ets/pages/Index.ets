@@ -110,6 +110,8 @@ import { SourceHttp } from '../bookSource/SourceHttp';
 import { BookSourceImporter } from '../data/repository/BookSourceImporter';
 // `legado://import/addToBookshelf` 分支复用已按上游 `AddBookUseCase` 写好的用例。
 import { AddBookUseCase } from '../domain/usecase/AddBookUseCase';
+// 在线导入：上游 `OnLineImportActivity` 的十类分派由独立宿主组件承接（避免本页继续膨胀）。
+import { OnlineImportHost, OnlineImportRequest } from '../components/OnlineImportHost';
 import { common } from '@kit.AbilityKit';
 import { NetworkProbe } from '../lib/NetworkProbe';
 import { PrivacyNoticePage } from './PrivacyNoticePage';
@@ -418,7 +420,8 @@ import {
   APP_AUTO_BACKUP,
   APP_EXIT_REQUEST,
   APP_PAUSE_READ_SESSION,
-  APP_RESUME_READ_SESSION
+  APP_RESUME_READ_SESSION,
+  APP_SCHEME_IMPORT
 } from '../constant/AppLifecycleEvents';
 import { REFRESH_BOOK_CONTENT, REFRESH_BOOK_INFO, REFRESH_BOOK_TOC, READ_ALOUD_DS,
   TTS_PROGRESS, UP_ALL_BOOK_TOC, UPDATE_READ_ACTION_BAR, UP_SEEK_BAR, NOTIFY_MAIN } from '../constant/EventBus';
@@ -594,6 +597,11 @@ struct Index {
    * 非空时书源管理页 `aboutToAppear` 消费一次并回调 `onImportConsumed` 清空。
    */
   @State bookSourceImportUrl: string = '';
+  /**
+   * 在线导入层（上游 `OnLineImportActivity`）：非空即挂载 `OnlineImportHost` 消费一次。
+   * 识别为书源时宿主需要读回文本再打开书源管理页，所以这里传的是解析后的 path/host/url。
+   */
+  @State onlineImportRequest: OnlineImportRequest | null = null;
   @State profileSettingsReturn: ProfileRoute = ProfileRoute.APP_SETTINGS;
   /** AI 服务商编辑页要编辑的供应商 id，空串表示新建（上游 `AiProviderEditRouteScreen(providerId)`）。 */
   @State aiProviderEditId: string = '';
@@ -1739,6 +1747,17 @@ struct Index {
             this.startReaderSession();
           }
         });
+        // 外部 `legado://` / `yuedu://` scheme：上游由 `OnLineImportActivity` 直接接 intent.data，
+        // 鸿蒙侧从 EntryAbility 的 want.uri 经粘性事件转来。粘性订阅保证冷启动时
+        // （事件早于页面 loadContent）订阅瞬间就能收到缓存的 URI。
+        EventBus.observe(APP_SCHEME_IMPORT, (value: Object) => {
+          const uri = value as string;
+          if (uri.length > 0) {
+            void this.handleOnlineImportUrl(uri);
+          }
+          // 消费后清掉 replay，避免下次页面重建时重放上一次的导入。
+          EventBus.clear(APP_SCHEME_IMPORT);
+        }, true);
         this.readerLifecycleEventsRegistered = true;
       }
       if (this.refreshBookInfoUnsubscribe === undefined) {
@@ -13246,9 +13265,10 @@ private canWriteInto(dir: string): boolean {
   /**
    * `legado://import/{path}?src={url}` 的分派，对齐上游 `OnLineImportActivity.kt:53-98`。
    *
-   * 本地只有书源与「加入书架」两条链路是完整的；其余类型（RSS 源、替换规则、TXT 目录规则、
-   * HTTP TTS、词典规则、主题、阅读配置）在本地各有独立导入页，从脚本里跨页拉起会绕过它们
-   * 自己的预览/保留项流程，所以这里明确告知而不是静默丢弃。
+   * 书源与「加入书架」两条沿用宿主页既有链路（书源管理页的保留项对话框 / AddBookUseCase）；
+   * 其余八类挂 `OnlineImportHost`，由宿主组件按上游的 `when (uri.path)` 分派六个 Import 容器
+   * 或 `determineType`（含四位 JSON 类型识别与排版配置导入）。
+   * 返回 true 表示已受理（故调用方 `confirmSourceOpenUrl` 不再弹「无法打开」）。
    */
   private async handleOnlineImportUrl(rawUrl: string): Promise<boolean> {
     const queryIndex = rawUrl.indexOf('?');
@@ -13265,18 +13285,25 @@ private canWriteInto(dir: string): boolean {
       this.showUnavailableAction('导入地址为空');
       return false;
     }
-    // 上游把 `legado://import/...` 的 host 与 path 都当类型名用（`:84-96`），这里合并判一次。
-    const lower = pathPart.toLowerCase();
-    const isBookSource = lower.endsWith('/booksource') || lower.endsWith('//booksource');
-    const isAddToShelf = lower.endsWith('/addtobookshelf');
-    if (isBookSource) {
+    // 解析 scheme://host/path，path 必须原样传（上游 `when (uri.path)` 区分大小写）。
+    const schemeEnd = pathPart.indexOf('://');
+    let host = '';
+    let path = pathPart;
+    if (schemeEnd >= 0) {
+      const rest = pathPart.substring(schemeEnd + 3);
+      const slash = rest.indexOf('/');
+      host = slash >= 0 ? rest.substring(0, slash) : rest;
+      path = slash >= 0 ? rest.substring(slash) : '';
+    }
+    if (path === '/bookSource' || (path === '/importonline' && host.toLowerCase() === 'booksource')) {
       return await this.importBookSourceFromUrl(src);
     }
-    if (isAddToShelf) {
+    if (path === '/addToBookshelf') {
       return await this.addBookFromUrl(src);
     }
-    this.showUnavailableAction('该类型的在线导入尚未迁移：' + pathPart);
-    return false;
+    // 其余八类交宿主组件（它会按 path/Content-Type/JSON 顶层键继续分派）。
+    this.onlineImportRequest = { path: path, host: host, url: src };
+    return true;
   }
 
   /** 上游 `OnLineImportActivity.openComposeBookSourceImport`：拉文本 → 解析 → 落库。 */
@@ -19164,6 +19191,17 @@ private canWriteInto(dir: string): boolean {
       }
       .width('100%').height('100%')
       .backgroundColor('#66000000')
+    }
+    // 在线导入：上游 `OnLineImportActivity` 的十类分派（透明层，非全屏遮挡）。
+    if (this.onlineImportRequest !== null) {
+      OnlineImportHost({
+        request: this.onlineImportRequest,
+        onClose: () => { this.onlineImportRequest = null; },
+        onImportBookSource: (url: string) => {
+          this.onlineImportRequest = null;
+          this.openBookSourceManageWithImport(url);
+        }
+      })
     }
     }.width('100%').height('100%')
   }
