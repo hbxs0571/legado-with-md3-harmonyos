@@ -699,8 +699,7 @@ export struct ReaderSettingsPage {
     Column() {
       // 分组「字体」——上游第一项就是「选择字体」，标题页此前缺这个入口。
       MenuSettingSection({ title: Strings.get('text_font') })
-      MenuSettingOption({ title: Strings.get('select_font'), detail: this.getTitleFontDisplayName() })
-        .onClick(() => this.openTitleFontSelection())
+      MenuSettingOption({ title: Strings.get('select_font'), detail: this.getTitleFontDisplayName(), onRowClick: () => this.openTitleFontSelection() })
       // 字重：上游四档「细体/常规/粗体/自定义」，非三档时出 100–900 自定义滑杆。
       this.TitleChoiceRow('字重', ['细体', Strings.get('read_aloud_settings_general_tab'), '粗体', '自定义'],
         this.getTitleWeightIndex(), (index: number) => this.onTitleWeightChoice(index))
@@ -1069,41 +1068,29 @@ export struct ReaderSettingsPage {
       Column() {
         // 分组「字体」——对齐上游 TypographyBodyTab 的五个 SectionTitle 分组。
         MenuSettingSection({ title: Strings.get('text_font') })
-        MenuSettingOption({ title: Strings.get('select_font'), detail: this.getCurrentFontDisplayName() })
-          .onClick(() => this.openFontSelection())
+        MenuSettingOption({ title: Strings.get('select_font'), detail: this.getCurrentFontDisplayName(), onRowClick: () => this.openFontSelection() })
         MenuSettingSwitch({ title: Strings.get('read_config_italic'), detail: '', checked: this.textItalic(),
           onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentTextItalicChanged(enabled)) })
-        MenuSettingOption({ title: '字重', detail: this.getBodyWeightLabel() })
-          .onClick(() => this.openDetailSheet('文字效果', '配置文字效果'))
-        MenuSettingOption({ title: Strings.get('chinese_converter'), detail: this.getChineseConverterLabel() })
-          .onClick(() => this.openDetailSheet(Strings.get('chinese_converter'), '按档位转换正文与章节标题的字形'))
+        MenuSettingOption({ title: '字重', detail: this.getBodyWeightLabel(), onRowClick: () => this.openDetailSheet('文字效果', '配置文字效果') })
+        MenuSettingOption({ title: Strings.get('chinese_converter'), detail: this.getChineseConverterLabel(), onRowClick: () => this.openDetailSheet(Strings.get('chinese_converter'), '按档位转换正文与章节标题的字形') })
 
         // 分组「颜色」——正文/强调拆两行，各自进信息颜色面板选日/夜色。
         MenuSettingSection({ title: '颜色' })
-        MenuSettingOption({ title: '正文', detail: '' })
-          .onClick(() => this.openDetailSheet('信息颜色', '选择文字颜色'))
-        MenuSettingOption({ title: Strings.get('text_accent_color'), detail: '' })
-          .onClick(() => this.openDetailSheet('信息颜色', '选择文字颜色'))
+        MenuSettingOption({ title: '正文', detail: '', onRowClick: () => this.openDetailSheet('信息颜色', '选择文字颜色') })
+        MenuSettingOption({ title: Strings.get('text_accent_color'), detail: '', onRowClick: () => this.openDetailSheet('信息颜色', '选择文字颜色') })
 
         // 分组「特效」——效果拆阴影/下划线/高亮规则三行，description 照抄上游。
         MenuSettingSection({ title: Strings.get('read_config_effects') })
-        MenuSettingOption({ title: Strings.get('text_shadow_set'), detail: Strings.get('read_config_shadow_desc') })
-          .onClick(() => this.openDetailSheet('文字效果', '配置文字效果'))
-        MenuSettingOption({ title: Strings.get('text_underline'), detail: Strings.get('read_config_underline_desc') })
-          .onClick(() => this.openDetailSheet(Strings.get('text_underline'), '配置下划线'))
-        MenuSettingOption({ title: Strings.get('highlight_rule_config'), detail: Strings.get('read_config_regex_desc') })
-          .onClick(() => this.openHighlightRuleSheet())
+        MenuSettingOption({ title: Strings.get('text_shadow_set'), detail: Strings.get('read_config_shadow_desc'), onRowClick: () => this.openDetailSheet('文字效果', '配置文字效果') })
+        MenuSettingOption({ title: Strings.get('text_underline'), detail: Strings.get('read_config_underline_desc'), onRowClick: () => this.openDetailSheet(Strings.get('text_underline'), '配置下划线') })
+        MenuSettingOption({ title: Strings.get('highlight_rule_config'), detail: Strings.get('read_config_regex_desc'), onRowClick: () => this.openHighlightRuleSheet() })
 
         // 分组「正文间距」——缩进/字距/段距/行距复用正文排版面板。
         MenuSettingSection({ title: '正文间距' })
-        MenuSettingOption({ title: Strings.get('text_indent'), detail: '' })
-          .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: Strings.get('text_letter_spacing'), detail: '' })
-          .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: Strings.get('paragraph_size'), detail: '' })
-          .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
-        MenuSettingOption({ title: Strings.get('line_size'), detail: '' })
-          .onClick(() => this.openDetailSheet('正文排版', '调整正文排版'))
+        MenuSettingOption({ title: Strings.get('text_indent'), detail: '', onRowClick: () => this.openDetailSheet('正文排版', '调整正文排版') })
+        MenuSettingOption({ title: Strings.get('text_letter_spacing'), detail: '', onRowClick: () => this.openDetailSheet('正文排版', '调整正文排版') })
+        MenuSettingOption({ title: Strings.get('paragraph_size'), detail: '', onRowClick: () => this.openDetailSheet('正文排版', '调整正文排版') })
+        MenuSettingOption({ title: Strings.get('line_size'), detail: '', onRowClick: () => this.openDetailSheet('正文排版', '调整正文排版') })
 
         // 分组「对齐」——两端/底部对齐拆两行开关，真接线。
         MenuSettingSection({ title: Strings.get('text_alignment') })
@@ -1259,8 +1246,7 @@ export struct ReaderSettingsPage {
     } else if (!this.isMenuSettingsEntryVisible(entry.title)) {
       Blank().height(0)
     } else if (entry.title === '底栏按钮配置' || entry.title === '标题栏操作按钮' || entry.title === '标题栏悬浮图标配置') {
-      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail })
-        .onClick(() => this.handleMenuSettingsEntryClick(entry))
+      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail, onRowClick: () => this.handleMenuSettingsEntryClick(entry) })
     } else if (this.isMenuToggle(entry.title)) {
       MenuSettingSwitch({
         title: this.menuEntryDisplayTitle(entry.title),
@@ -1364,8 +1350,7 @@ export struct ReaderSettingsPage {
       })
         .onClick(() => this.openDetailSheet(entry.title, entry.detail))
     } else {
-      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail })
-        .onClick(() => this.openDetailSheet(entry.title, entry.detail))
+      MenuSettingOption({ title: this.menuEntryDisplayTitle(entry.title), detail: entry.detail, onRowClick: () => this.openDetailSheet(entry.title, entry.detail) })
     }
   }
 
@@ -1888,8 +1873,7 @@ export struct ReaderSettingsPage {
             MenuSettingOption({
               icon: $r('app.media.reader_info_text_fields'),
               title: Strings.get('select_font'),
-              detail: this.getInfoFontDisplayName()
-            }).onClick(() => this.openInfoFontSelection())
+              detail: this.getInfoFontDisplayName(), onRowClick: () => this.openInfoFontSelection() })
             // 上游 `TypographyTabs.kt:888-900`：`TinySliderSettingItem(font_size, 0f..100f,
             // imageVector = FormatSize)`——折叠态一行 + 尾部步进器，点开才出滑杆。
             MenuSettingSlider({
@@ -2305,8 +2289,7 @@ export struct ReaderSettingsPage {
             onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentAdaptSpecialStyleChanged(enabled)) })
           MenuSettingSwitch({ title: Strings.get('use_zh_layout'), detail: '改后重新计算分页', checked: this.useZhLayout(),
             onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentUseZhLayoutChanged(enabled)) })
-          MenuSettingOption({ title: Strings.get('eye_protection'), detail: this.eyeProtectionSummary() })
-            .onClick(() => this.openDetailSheet(Strings.get('eye_protection'), '配置护眼模式、色温与日夜参数'))
+          MenuSettingOption({ title: Strings.get('eye_protection'), detail: this.eyeProtectionSummary(), onRowClick: () => this.openDetailSheet(Strings.get('eye_protection'), '配置护眼模式、色温与日夜参数') })
           MenuSettingSection({ title: Strings.get('page_control') })
           // 上游 ReadConfigScreen.kt:253 把 page_touch_slop 的描述写成带占位符的动态串
           // `page_touch_slop_summary`（当前值嵌在描述里），不是滑杆下另起一行说明。
@@ -2343,8 +2326,7 @@ export struct ReaderSettingsPage {
             onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentKeyPageOnLongPressChanged(enabled)) })
           MenuSettingSwitch({ title: Strings.get('swipe_to_add_bookmark'), detail: '下滑翻动当前页以添加或取消书签', checked: this.swipeToAddBookmark(),
             onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentSwipeToAddBookmarkChanged(enabled)) })
-          MenuSettingOption({ title: Strings.get('bookmark_badge'), detail: this.bookmarkBadgeImage().length > 0 ? '自定义图片' : '默认' })
-            .onClick(() => this.openDetailSheet(Strings.get('bookmark_badge'), '选择书签角标图片或恢复默认'))
+          MenuSettingOption({ title: Strings.get('bookmark_badge'), detail: this.bookmarkBadgeImage().length > 0 ? '自定义图片' : '默认', onRowClick: () => this.openDetailSheet(Strings.get('bookmark_badge'), '选择书签角标图片或恢复默认') })
           MenuSettingSlider({
             title: Strings.get('bookmark_badge_size'), value: this.bookmarkBadgeSize(), minValue: 0, maxValue: 50,
             onChange: (value: number) => this.onIntent(readerSettingsIntentBookmarkBadgeSizeChanged(value))
@@ -2401,10 +2383,10 @@ export struct ReaderSettingsPage {
             selectedIndex: Math.max(0, ['0', '1', '2', '3', '4'].indexOf(this.clickImageBehavior())),
             onSelectChoice: (index: number) => this.onIntent(readerSettingsIntentClickImageBehaviorChanged(index.toString()))
           })
-          MenuSettingOption({ title: Strings.get('click_regional_config'), detail: '设置屏幕各区域的触摸动作' }).onClick(() => this.openDetailSheet(Strings.get('click_regional_config'), '配置九宫格点按动作，并应用到阅读界面。'))
+          MenuSettingOption({ title: Strings.get('click_regional_config'), detail: '设置屏幕各区域的触摸动作', onRowClick: () => this.openDetailSheet(Strings.get('click_regional_config'), '配置九宫格点按动作，并应用到阅读界面。') })
           MenuSettingSwitch({ title: Strings.get('disable_return_key'), detail: '阻止阅读时返回键退出', checked: this.disableReturnKey(), onChange: (enabled: boolean) => this.onIntent(readerSettingsIntentDisableReturnKeyChanged(enabled)) })
-          MenuSettingOption({ title: Strings.get('custom_page_key'), detail: this.getPageKeysLabel() }).onClick(() => this.openDetailSheet(Strings.get('custom_page_key'), '录制物理按键作为上一页/下一页'))
-          MenuSettingOption({ title: Strings.get('edit_select_menu'), detail: '配置文本选择后的操作' }).onClick(() => this.openDetailSheet(Strings.get('edit_select_menu'), '排序、分组与图标开关，保存后随备份同步'))
+          MenuSettingOption({ title: Strings.get('custom_page_key'), detail: this.getPageKeysLabel(), onRowClick: () => this.openDetailSheet(Strings.get('custom_page_key'), '录制物理按键作为上一页/下一页') })
+          MenuSettingOption({ title: Strings.get('edit_select_menu'), detail: '配置文本选择后的操作', onRowClick: () => this.openDetailSheet(Strings.get('edit_select_menu'), '排序、分组与图标开关，保存后随备份同步') })
           // 上游 readUrlInBrowser（ReadSettings.kt:64，默认 false）：打开当前章源网页时，
           // true 走系统浏览器（ReadBookViewModel.kt:2541 context.openUrl），false 走内置 WebView
           // （ReadBookEffect.OpenWebView → MainRouteWebView）。上游没有这个设置项，切换入口是
@@ -3601,8 +3583,7 @@ export struct ReaderSettingsPage {
               // 下划线细调搬进独立面板（上游 UnderlineConfigSheet.kt），这里只留入口。
               MenuSettingOption({
                 title: Strings.get('text_underline'),
-                detail: this.underline() ? (this.dottedLine() ? '虚线' : Strings.get('solid_border')) : '关闭'
-              }).onClick(() => this.openDetailSheet(Strings.get('text_underline'), '下划线开关、颜色与虚线细节'))
+                detail: this.underline() ? (this.dottedLine() ? '虚线' : Strings.get('solid_border')) : '关闭', onRowClick: () => this.openDetailSheet(Strings.get('text_underline'), '下划线开关、颜色与虚线细节') })
             }.width('100%').padding({ left: 18, right: 18, bottom: 16 })
           }.edgeEffect(EdgeEffect.None).height(440).scrollBar(BarState.Off)
         } else if (this.detailSheetTitle === '文字下划线') {
@@ -3977,11 +3958,9 @@ export struct ReaderSettingsPage {
               }.alignItems(HorizontalAlign.Start).margin({ left: 12 })
               Blank()
             }.width('100%').padding(12).backgroundColor(this.rsetCardBg).borderRadius(12)
-            MenuSettingOption({ title: '选择书签角标图片', detail: '使用本地图片作为阅读页角标' })
-              .onClick(() => this.onIntent(readerSettingsIntentPickBookmarkBadgeImage()))
+            MenuSettingOption({ title: '选择书签角标图片', detail: '使用本地图片作为阅读页角标', onRowClick: () => this.onIntent(readerSettingsIntentPickBookmarkBadgeImage()) })
             if (this.bookmarkBadgeImage().length > 0) {
-              MenuSettingOption({ title: '恢复默认', detail: '移除自定义角标图片' })
-                .onClick(() => this.onIntent(readerSettingsIntentResetBookmarkBadgeImage()))
+              MenuSettingOption({ title: '恢复默认', detail: '移除自定义角标图片', onRowClick: () => this.onIntent(readerSettingsIntentResetBookmarkBadgeImage()) })
             }
             MenuSettingSlider({
               title: '角标大小（dp）', value: this.bookmarkBadgeSize(), minValue: 0, maxValue: 50,
@@ -5124,6 +5103,15 @@ struct MenuSettingOption {
   /** 当前选中下标；-1 表示无选中（下拉形态下当前值留空）。 */
   @Prop selectedIndex: number = -1;
   onSelectChoice: (index: number) => void = (_index: number) => {};
+  /**
+   * 非下拉形态（choices 为空）的整行点击回调。
+   *
+   * 上游 `TinySettingItems.kt:409-437` 的 `TinyClickableSettingItem` 整行只有一个 onClick；
+   * 本地此前把点击写在调用方外层 `.onClick(...)` 上，但内层 Row 的 onClick 会消费事件
+   * （ArkUI 子组件 onClick 不冒泡到父级链式修饰符），choices 为空时外层回调永不触发。
+   * 这里把回调收进组件，由内层统一分派：有 choices 弹下拉，无 choices 调 onRowClick。
+   */
+  onRowClick: () => void = () => {};
   @State menuVisible: boolean = false;
 
   private currentEntry(): string {
@@ -5187,6 +5175,8 @@ struct MenuSettingOption {
     .onClick(() => {
       if (this.choices.length > 0) {
         this.menuVisible = !this.menuVisible;
+      } else {
+        this.onRowClick();
       }
     })
     .accessibilityGroup(true)
