@@ -689,7 +689,8 @@ export const READER_ACTION_OPTIONS: ReaderActionOption[] = [
   { id: 'download', label: '离线缓存', scopeLabel: '仅网络书', migrated: true },
   { id: 'refresh', label: '刷新', scopeLabel: '仅网络书', migrated: true },
   { id: 'change_source', label: '换源', scopeLabel: '仅网络书', migrated: true },
-  { id: 'audio_download', label: '听书下载', scopeLabel: '', migrated: false },
+  // 顶栏/底栏分发（ReaderTopActionController.selectBottomAction）与"更多操作"两条路径均已接入。
+  { id: 'audio_download', label: '听书下载', scopeLabel: '', migrated: true },
   { id: 'source_custom_button', label: '书源自定义按钮', scopeLabel: '仅支持该按钮的网络书', migrated: true },
   { id: 'toc_rule', label: 'TXT目录规则', scopeLabel: '仅本地TXT', migrated: false },
   { id: 'charset', label: '设置编码', scopeLabel: '仅本地书', migrated: true },

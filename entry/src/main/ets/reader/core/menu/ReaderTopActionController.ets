@@ -99,6 +99,8 @@ export interface ReaderTopActionHost {
   getUIContext(): UIContext;
   addCurrentPageBookmark(): void;
   downloadCurrentBook(): void;
+  /** 听书下载：上游 `ReadMenuActionDefs.kt:332-333` 点击派 `ShowSheet(AudioDownload)`。 */
+  openAudioDownload(): void;
   getProgressSliderMaximum(): number;
   isPageProgressMode(): boolean;
   openCharsetDialog(): void;
@@ -393,6 +395,11 @@ export class ReaderTopActionController {
     this.host.downloadCurrentBook();
   }
 
+  /** 听书下载：转发到页面的 openAudioDownload（与"更多操作"同一条面板链路）。 */
+  openAudioDownload(): void {
+    this.host.openAudioDownload();
+  }
+
   getProgressSliderMaximum(): number {
     return this.host.getProgressSliderMaximum();
   }
@@ -533,6 +540,9 @@ export class ReaderTopActionController {
     else if (kind === 'refresh') { this.onRefreshToc(); }
     else if (kind === 'refresh_current') { this.onRefreshCurrentChapter(); }
     else if (kind === 'download') { this.downloadCurrentBook(); }
+    // 上游 `ReadMenuActionDefs.kt:332-333`：audio_download 派 `ShowSheet(AudioDownload)`。
+    // 本地走页面 openAudioDownload（与"更多操作"入口 :520-521 完全同一条面板链路）。
+    else if (kind === 'audio_download') { this.openAudioDownload(); }
     // 上游 `ReadMenuActionDefs.kt:333-363` 五个书源动作的分派：
     // source_login -> ShowLogin、source_pay -> PayAction、edit_source -> OpenSourceEdit、
     // disable_source -> DisableSource、ai_chat -> OpenAiChat。
