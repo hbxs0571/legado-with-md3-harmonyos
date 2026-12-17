@@ -118,6 +118,11 @@ export struct RssArticleListPage {
    * 交给 `MainNavGraph` 的 `onNavigateToRoute(MainRouteRssSourceEdit(it))`。
    */
   onEditSource: (sourceUrl: string) => void = (_sourceUrl: string) => {};
+  /**
+   * 打开订阅源登录弹层。上游 `RssSortRouteScreen.kt:97-99` 把 `viewModel.rssSource?.sourceUrl`
+   * 交给 `MainNavGraph.kt:1276` 的 `MainRouteSourceLogin(SourceLoginType.RssSource, it)`。
+   */
+  onLogin: (sourceUrl: string) => void = (_sourceUrl: string) => {};
 
   /** 源状态由容器持有（上游 `RssSortViewModel`）；这里只是镜像。 */
   @State private sortState: RssSortUiStateModel = new RssSortUiStateModel(emptyRssSortUiState());
@@ -724,8 +729,12 @@ export struct RssArticleListPage {
       if (this.sortState.hasLogin) {
         this.menuItem(Strings.get('login'), () => {
           this.showMenu = false;
-          // 上游 `onLogin(sourceUrl)` → 打开登录页；本地登录页尚未迁移，先按不可用口径提示。
-          this.getUIContext().getPromptAction().showToast({ message: '登录页尚未迁移' });
+          // 上游 `RssSortRouteScreen.kt:97-99`：`rssSource?.sourceUrl?.let(onLogin)`。
+          const model = this.sortModel;
+          const sourceUrl = model === undefined ? '' : model.currentSourceUrl();
+          if (sourceUrl.length > 0) {
+            this.onLogin(sourceUrl);
+          }
         })
       }
       this.menuItem(Strings.get('refresh_sort'), () => {

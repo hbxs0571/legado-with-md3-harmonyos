@@ -17144,7 +17144,9 @@ private canWriteInto(dir: string): boolean {
           onBack: () => { this.route = AppRoute.SUBSCRIPTIONS; },
           onOpenRead: (title: string, origin: string, link: string, openUrl: string) =>
             this.openRssRead(title, origin, link, openUrl),
-          onEditSource: (sourceUrl: string) => this.openRssSourceEdit(sourceUrl)
+          onEditSource: (sourceUrl: string) => this.openRssSourceEdit(sourceUrl),
+          onLogin: (sourceUrl: string) =>
+            this.openSourceLogin(sourceUrl, SourceLoginType.RssSource)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.RSS_READ) {
