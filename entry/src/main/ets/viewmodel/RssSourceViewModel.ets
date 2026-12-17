@@ -21,8 +21,9 @@
  *   2. `ImportDefault`：上游从 `assets/defaultData/rssSources.json` 读内置订阅源，本地
  *      那份文件实测就是 `[]`（4 字节），所以本方法只做「删掉带 default 标记的行」，
  *      与上游 `importDefaultRssSources()` 的第一步等价；空数组落库等价于什么都不加。
- *   3. 上传通道：上游 `uploadRepository` 可空，本地没有上传服务，`uploadRules` 恒返回
- *      空串表示不支持，基类据此静默返回（与上游未配置时一致）。
+ *   3. 上传通道：上游 `RssSourceViewModel.kt:108-114` 构造注入非空
+ *      `DirectLinkUploadRepository`（Koin `appModule.kt:481`），上传真实生效；本地走同一套
+ *      `DirectLinkUpload`，未配置上传地址时返回空串、基类静默返回（等价上游未配置时）。
  */
 
 import { Context } from '@kit.AbilityKit';
@@ -50,6 +51,7 @@ import { RssSourceImporter } from '../data/repository/RssSourceImporter';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
+import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
 import { Strings } from '../lib/Strings';
 
@@ -538,8 +540,9 @@ export class RssSourceViewModel extends BaseRuleViewModel<RssSourceItemUi, RssSo
   }
 
   /**
-   * 上游 `uploadSelectedRules(selectedIds, items)`：本地无上传通道，
-   * `uploadRules` 恒返回空串 → 基类静默返回（与上游未配置 `UploadRepository` 一致）。
+   * 上游 `uploadSelectedRules(selectedIds, items)`：选中态切到这些 id、上传后恢复。
+   * 上传通道见 `uploadRules`（本地已按 DirectLinkUpload 接好，与上游注入非空
+   * `UploadRepository` 等价）；未配置上传地址时基类静默返回。
    */
   private async uploadSelected(ids: Set<string>, items: RssSourceItemUi[]): Promise<void> {
     const previous: Set<string> = new Set<string>();
@@ -836,9 +839,26 @@ class RssSourceAdapter implements RuleEntityAdapter<RssSourceItemUi, RssSource> 
     }
   }
 
-  /** 上游未配置 `UploadRepository` 时直接返回；本地没有上传通道，返回空串表示不支持。 */
+  /**
+   * 上游 `uploadRepository.upload(fileName, file, contentType)`（`BaseRuleViewModel.kt:194-225`）。
+   * 上游 `RssSourceViewModel.kt:108-114` 构造时注入非空 `DirectLinkUploadRepository`
+   * （`appModule.kt:481`），本地走同一套 `DirectLinkUpload`；未配置上传地址时返回空串，
+   * 基类据此静默结束（等价上游的 `uploadRepository ?: return`）。
+   */
   async uploadRules(json: string): Promise<string> {
-    return '';
+    const provider = this.contextProvider;
+    if (provider === undefined) {
+      return '';
+    }
+    const context: Context | undefined = provider();
+    if (context === undefined) {
+      return '';
+    }
+    const rule: DirectLinkRule = await DirectLinkUploadStore.loadRule(context);
+    if (rule.uploadUrl.trim().length === 0) {
+      return '';
+    }
+    return DirectLinkUpload.upload(context, 'export_rules.json', json, 'application/json', rule);
   }
 
   /** 从数据层取全量；上游 `rawDataFlow = repository.flowAll()`。 */

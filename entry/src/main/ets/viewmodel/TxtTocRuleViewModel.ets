@@ -50,6 +50,7 @@ import { TxtTocRuleRepository } from '../data/repository/TxtTocRuleRepository';
 import { TxtTocRuleImporter } from '../data/repository/TxtTocRuleImporter';
 import { appContainer } from '../di/AppContainer';
 import { AppLog } from '../lib/AppLog';
+import { DirectLinkRule, DirectLinkUpload, DirectLinkUploadStore } from '../lib/DirectLinkUpload';
 import { BaseRuleEvent, BaseRuleViewModel, RuleEntityAdapter } from './BaseRuleViewModel';
 import { Strings } from '../lib/Strings';
 
@@ -700,12 +701,22 @@ class TxtTocRuleAdapter implements RuleEntityAdapter<TxtTocRuleRow, TxtTocRule> 
 
   /** 上游 Snackbar 出队：本地统一转成 `ShowMessage` effect，页面用 toast 呈现。 */
   onEvent(event: BaseRuleEvent): void {
-    this.effectOut(txtTocRuleEffectShowMessage(event.message));
+    this.effectOut(txtTocRuleEffectShowMessage(event.message, event.actionLabel, event.url));
   }
 
-  /** 上游没配 `UploadRepository` 时直接返回；本地没有上传通道，返回空串表示不支持。 */
+  /**
+   * 上游 `uploadRepository.upload(fileName, file, contentType)`（`BaseRuleViewModel.kt:194-225`）：
+   * 本页构造时注入非空 `DirectLinkUploadRepository`（Koin `appModule.kt:481`），所以上传真实生效。
+   * 本地上传通道是 `DirectLinkUpload`（与 DictRuleViewModel 同一套），未配置上传地址时返回空串，
+   * 基类据此静默结束（等价上游 `uploadRepository ?: return`）。
+   */
   async uploadRules(json: string): Promise<string> {
-    return '';
+    const context: Context = this.contextProvider();
+    const rule: DirectLinkRule = await DirectLinkUploadStore.loadRule(context);
+    if (rule.uploadUrl.trim().length === 0) {
+      return '';
+    }
+    return DirectLinkUpload.upload(context, 'export_rules.json', json, 'application/json', rule);
   }
 
   /** 由容器注入「当前导入态」的读取器（基类持有导入态，适配器只读）。 */

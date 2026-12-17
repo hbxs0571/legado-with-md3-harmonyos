@@ -118,7 +118,8 @@ import {
   txtTocRuleIntentToggleImportAll,
   txtTocRuleIntentToggleImportSelection,
   txtTocRuleIntentToggleSelection,
-  txtTocRuleIntentUpdateSearchQuery
+  txtTocRuleIntentUpdateSearchQuery,
+  txtTocRuleIntentUploadSelection
 } from '../domain/contract/TxtTocRuleContract';
 import { TxtTocRuleViewModel } from '../viewmodel/TxtTocRuleViewModel';
 import { HighlightTagRule } from '../model/HighlightTagRule';
@@ -3874,6 +3875,8 @@ export struct TxtTocRulesPage {
   @State importState: BaseImportUiState<TxtTocRule> = importStateIdle<TxtTocRule>();
   @State editMoreMenuVisible: boolean = false;
   @State importMenuVisible: boolean = false;
+  /** 导出 `FilePickerSheet`（系统文件夹 / 上传 URL）当前分支：'' 关闭 / 'export' 导出。 */
+  @State sheetMode: string = '';
   @State sortMode: boolean = false;
   // 行内「更多」菜单必须按行记录。用单个布尔值会让所有行共用一个开关，
   // 点一行就把每一行的菜单都弹出来（上机实测 tree 里 8 行同时出现置顶/置底/删除）。
@@ -3955,8 +3958,43 @@ export struct TxtTocRulesPage {
   }
 
   private handleEffect(effect: TxtTocRuleEffect): void {
-    if (effect.kind === 'ShowMessage') {
-      this.onUnavailableAction(effect.message);
+    if (effect.kind !== 'ShowMessage') {
+      return;
+    }
+    // 上游 Snackbar 上传成功带「复制链接」动作，本地用带副按钮的对话框承载。
+    if (effect.actionLabel.length > 0 && effect.url.length > 0) {
+      const actionLabel: string = effect.actionLabel;
+      const url: string = effect.url;
+      this.getUIContext().showAlertDialog({
+        title: effect.message,
+        message: url,
+        autoCancel: true,
+        primaryButton: {
+          value: '关闭',
+          action: (): void => {
+          }
+        },
+        secondaryButton: {
+          value: actionLabel,
+          action: (): void => {
+            void this.copyToClipboard(url);
+          }
+        }
+      });
+      return;
+    }
+    this.onUnavailableAction(effect.message);
+  }
+
+  /** 上传成功后的「复制链接」：与字典规则页同一套写法。 */
+  private async copyToClipboard(text: string): Promise<void> {
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      await pasteboard.getSystemPasteboard().setData(data);
+      this.onUnavailableAction('链接已复制');
+    } catch (error) {
+      AppLog.put(`复制链接失败：${(error as Error).message}`);
+      this.onUnavailableAction('复制失败');
     }
   }
 
@@ -4037,9 +4075,54 @@ export struct TxtTocRulesPage {
     } else if (key === 'import') {
       this.pickImportFile();
     } else if (key === 'export') {
-      this.pickExportFile();
+      this.sheetMode = 'export';
     } else if (key === 'import_builtin') {
       this.dispatch(txtTocRuleIntentImportBuiltInRules());
+    }
+  }
+
+  /**
+   * 上游 `TxtRuleScreen.kt:185-197` 的导出 `FilePickerSheet`：
+   * `onSelectSysDir`（系统文件夹选择器）+ `onUpload`（上传 URL）两项。
+   */
+  @Builder
+  private exportSheet() {
+    Column() {
+      Row() {
+        Text('导出').fontSize(TITLE_MEDIUM).fontWeight(FontWeight.Medium)
+          .fontColor(this.themeColorTextPrimary)
+      }.width('100%').padding({ left: 18, right: 18, top: 14, bottom: 12 })
+      Row({ space: 12 }) {
+        this.sourceOption('folderOpen', Strings.get('sys_folder_picker'), (): void => {
+          this.sheetMode = '';
+          void this.pickExportFile();
+        })
+        this.sourceOption('cloudUpload', Strings.get('upload_url'), (): void => {
+          this.sheetMode = '';
+          this.dispatch(txtTocRuleIntentUploadSelection());
+        })
+      }.width('100%').padding({ left: 18, right: 18 }).alignItems(VerticalAlign.Top)
+      Column().height(24)
+    }.width('100%')
+  }
+
+  /** 上游 `OptionCard`（`OptionSheet.kt:54-87`）：图标 32 + 文案，100 高、圆角 12。 */
+  @Builder
+  private sourceOption(icon: AppGlyphName, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      AppGlyph({ name: icon, glyphSize: 32, tint: this.themeColorAccent })
+      Text(label).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+        .maxLines(1).textAlign(TextAlign.Center)
+    }.layoutWeight(1).height(100).justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+      .backgroundColor(this.themeColorSurfacePrimary).borderRadius(12)
+      .onClick(action)
+  }
+
+  /** 导出 `FilePickerSheet` 用一个 bindSheet 承载（ArkUI 一个节点只能绑一个半模态）。 */
+  @Builder
+  private sheetContent() {
+    if (this.sheetMode === 'export') {
+      this.exportSheet()
     }
   }
 
@@ -4802,7 +4885,7 @@ export struct TxtTocRulesPage {
             .onClick(() => this.dispatch(txtTocRuleIntentDisableSelection()))
           Text('导出').fontSize(TITLE_SMALL).margin({ left: 18 })
             .fontColor(this.uiState.selectedIds.length > 0 ? this.themeColorAccent : '#5C5E68')
-            .onClick(() => this.pickExportFile())
+            .onClick(() => { this.sheetMode = 'export'; })
           Blank().layoutWeight(1)
           Text('删除').fontSize(TITLE_SMALL)
             .fontColor(this.uiState.selectedIds.length > 0 ? '#D99AA5' : '#5C5E68')
@@ -4861,6 +4944,18 @@ export struct TxtTocRulesPage {
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
         onDisappear: () => this.dispatch(txtTocRuleIntentCancelImport())
+      })
+      // 上游 `showExportSheet`（`TxtRuleScreen.kt:185`）的 `FilePickerSheet`：
+      // 系统文件夹选择器 / 上传 URL 两项，走独立 bindSheet 节点。
+      Stack() {
+      }
+      .width(1).height(1)
+      .bindSheet(this.sheetMode.length > 0, this.sheetContent(), {
+        height: SheetSize.FIT_CONTENT,
+        dragBar: true,
+        showClose: false,
+        backgroundColor: this.themeColorSurfaceTertiary,
+        onDisappear: () => { this.sheetMode = ''; }
       })
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
   }

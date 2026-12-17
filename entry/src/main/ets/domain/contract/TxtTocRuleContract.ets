@@ -271,13 +271,21 @@ export function txtTocRuleIntentImportBuiltInRules(): TxtTocRuleIntent {
   return emptyTxtTocRuleIntent('ImportBuiltInRules');
 }
 
-/** 上游 `:58-60 TxtTocRuleEffect`：只有 `ShowMessage`。 */
+/**
+ * 上游 `:58-60 TxtTocRuleEffect`：只有 `ShowMessage`。
+ * `BaseRuleEvent.ShowSnackbar(message, actionLabel, url)`（上传成功带「复制链接」）
+ * 本地也并到这一支，`actionLabel`/`url` 非空时页面弹带副按钮的对话框。
+ * 与 `DictRuleEffect`/`ReplaceRuleEffect` 同型。
+ */
 export interface TxtTocRuleEffect {
   kind: string;
   message: string;
+  actionLabel: string;
+  url: string;
 }
 
 /** 上游 `ShowMessage(message)`。 */
-export function txtTocRuleEffectShowMessage(message: string): TxtTocRuleEffect {
-  return { kind: 'ShowMessage', message: message };
+export function txtTocRuleEffectShowMessage(message: string, actionLabel: string = '',
+  url: string = ''): TxtTocRuleEffect {
+  return { kind: 'ShowMessage', message: message, actionLabel: actionLabel, url: url };
 }
