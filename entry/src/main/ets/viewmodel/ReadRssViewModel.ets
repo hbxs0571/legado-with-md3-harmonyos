@@ -36,6 +36,7 @@ import { AppLog } from '../lib/AppLog';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { SelectionSpeaker } from '../readaloud/SelectionSpeaker';
+import { imageBytesOf, saveBytesToGallery } from '../lib/GalleryImageSaver';
 import {
   ReadRssArgs, ReadRssEffect, ReadRssIntent, ReadRssUiState,
   emptyReadRssUiState, readRssEffectFinish, readRssEffectToast,
@@ -484,11 +485,23 @@ export class ReadRssViewModel {
     }, (error: Error): void => { AppLog.put('RSS 取消收藏失败', error); });
   }
 
-  /** 上游 `saveImage`（:263-278）：本地无相册写入 API，按平台边界提示（见下）。 */
+  /**
+   * 上游 `saveImage`（:263-278）：`webData2bitmap(webPic)` → 写相册，
+   * 成功 toast「已保存到相册」、失败 toast「保存图片失败: ...」。
+   * 本地复用 `GalleryImageSaver`（与 `WebViewModel` 长按存图同一通道）；
+   * 网络图带源 Cookie/UA 取字节，data URI 直接 Base64 解码。
+   */
   private saveImage(webPic: string): void {
     if (webPic.length === 0) { return; }
-    // 图片保存需要相册写权限 + ImageSaveUtils，鸿蒙侧当前无等价通道；按平台边界如实提示。
-    this.emit(readRssEffectToast('保存图片暂未接入'));
+    const origin = this.argsValue?.origin ?? '';
+    this.enqueue(async (): Promise<void> => {
+      const bytes = await imageBytesOf(webPic, origin);
+      await saveBytesToGallery(bytes);
+      this.emit(readRssEffectToast(Strings.get('saved_to_album', '已保存到相册')));
+    }, (error: Error): void => {
+      this.emit(readRssEffectToast(
+        `${Strings.get('save_image_failed', '保存图片失败')}: ${error.message}`));
+    });
   }
 
   /**

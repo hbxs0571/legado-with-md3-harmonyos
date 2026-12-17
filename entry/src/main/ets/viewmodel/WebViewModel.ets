@@ -13,14 +13,10 @@
  * 容器不持有 `WebviewController`：凡是控制器动作（刷新、返回、取 outerHTML、探测 Cloudflare）
  * 都以 Effect 交回页面执行，页面再把结果作为 Intent 送回来。
  */
-import { image } from '@kit.ImageKit';
-import { fileIo } from '@kit.CoreFileKit';
-import { photoAccessHelper } from '@kit.MediaLibraryKit';
-import { util } from '@kit.ArkTS';
 import { AnalyzeUrl, CookieStore } from '@legado/sourceengine';
 import { AppLog } from '../lib/AppLog';
 import { Strings } from '../lib/Strings';
-import { WantLauncher } from '../lib/WantLauncher';
+import { imageBytesOf, saveBytesToGallery } from '../lib/GalleryImageSaver';
 import { appContext } from '../di/AppContext';
 import { appContainer } from '../di/AppContainer';
 // 两个同名模型：`AnalyzeUrl` 要引擎侧 `BookSource`（`BookSourceRuntime.resolve` 返回的也是它），
@@ -29,7 +25,6 @@ import { BookSource as EngineBookSource } from '@legado/sourceengine';
 import { BookSource as LocalBookSource } from '../model/BookSource';
 import { BookSourceRuntime } from '../bookSource/BookSourceRuntime';
 import { SourceHttp } from '../bookSource/SourceHttp';
-import { BookImageService } from '../bookSource/BookImageService';
 import { WebVerificationStore } from '../bookSource/WebVerificationStore';
 import { RssSourceDao } from '../data/dao/RssSourceDao';
 import { RssArticleDao } from '../data/dao/RssArticleDao';
@@ -495,8 +490,8 @@ export class WebViewModel {
       return;
     }
     try {
-      const bytes = await WebViewModel.imageBytesOf(webPic, this.state.sourceOrigin);
-      await WebViewModel.saveBytesToGallery(bytes);
+      const bytes = await imageBytesOf(webPic, this.state.sourceOrigin);
+      await saveBytesToGallery(bytes);
       this.notifyEffect(webEffectShowMessage(Strings.get('saved_to_album', '已保存到相册')));
     } catch (error) {
       this.notifyEffect(webEffectShowMessage(
@@ -594,62 +589,6 @@ export class WebViewModel {
     return record;
   }
 
-  /**
-   * 上游 `webData2bitmap(data)`：`URLUtil.isValidUrl(data)` 走网络字节，否则按 data URI 取
-   * `data.split(",")[1]` 做 Base64 解码。网络分支用 `BookImageService.fetchBytes`：它带着
-   * 该源的 Cookie 与 UA，等价于上游那个共用的 `okHttpClient`。
-   */
-  private static async imageBytesOf(webPic: string, sourceOrigin: string): Promise<Uint8Array> {
-    if (WantLauncher.isHttpUrl(webPic)) {
-      return await BookImageService.fetchBytes(sourceOrigin, webPic);
-    }
-    const comma = webPic.indexOf(',');
-    const payload = comma >= 0 ? webPic.substring(comma + 1) : webPic;
-    const bytes = new util.Base64Helper().decodeSync(payload);
-    if (bytes.length === 0) {
-      throw new Error('NULL');
-    }
-    return bytes;
-  }
-
-  /**
-   * 上游 `ImageSaveUtils.saveImageToGallery(context, bytes, folderName = "Legado")`。
-   * 本地照 `components/ReaderImagePreview.ets:170-203` 的写法：ImageSource → PixelMap →
-   * ImagePacker(JPEG 100) → `photoAccessHelper.createAsset` → `fileIo` 写入。
-   */
-  private static async saveBytesToGallery(bytes: Uint8Array): Promise<void> {
-    const context = appContext();
-    let source: image.ImageSource | undefined = undefined;
-    let pixelMap: image.PixelMap | undefined = undefined;
-    let packer: image.ImagePacker | undefined = undefined;
-    try {
-      source = image.createImageSource(bytes.buffer as ArrayBuffer);
-      pixelMap = await source.createPixelMap();
-      packer = image.createImagePacker();
-      const options: image.PackingOption = { format: 'image/jpeg', quality: 100 };
-      const packed = await packer.packToData(pixelMap, options);
-      const data = new Uint8Array(packed);
-      const helper = photoAccessHelper.getPhotoAccessHelper(context);
-      const assetUri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'jpg',
-        { title: 'WEB_' + Date.now() });
-      const file = fileIo.openSync(assetUri, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
-      try {
-        fileIo.writeSync(file.fd, data.buffer);
-      } finally {
-        fileIo.closeSync(file);
-      }
-    } finally {
-      if (packer !== undefined) {
-        await packer.release();
-      }
-      if (pixelMap !== undefined) {
-        await pixelMap.release();
-      }
-      if (source !== undefined) {
-        source.release();
-      }
-    }
-  }
 }
 
 /** 空载荷的再导出：页面挂载前要先造一份，避免各处重复写字段。 */

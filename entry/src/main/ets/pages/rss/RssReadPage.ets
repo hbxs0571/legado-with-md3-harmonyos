@@ -26,7 +26,8 @@ import { ReadRssViewModel } from '../../viewmodel/ReadRssViewModel';
 import { ReadRssUiState, ReadRssEffect,
   readRssIntentInit, readRssIntentRefresh, readRssIntentAddFavorite,
   readRssIntentUpdateRedirectPolicy, readRssIntentOpenUrl,
-  readRssIntentReadAloud, readRssIntentStopReadAloud } from '../../domain/contract/ReadRssContract';
+  readRssIntentReadAloud, readRssIntentStopReadAloud,
+  readRssIntentSaveImage } from '../../domain/contract/ReadRssContract';
 import { RssService } from '../../bookSource/RssService';
 import { RssSourceRules, RssSourceRulesParser } from '../../bookSource/RssSourceRules';
 import {
@@ -115,6 +116,8 @@ export struct RssReadPage {
   @State private starred: boolean = false;
   /** 上游 `isSpeakingState`（ReadRssViewModel.kt:85-86）：朗读中时菜单项显示「停止朗读」。 */
   @State private isSpeaking: boolean = false;
+  /** 上游 `imageUrlToSave`（RssReadWebController.kt:464-484）：长按图片暂存的地址。 */
+  @State private imageUrlToSave: string = '';
   @State private logText: string = '';
   @State private loadError: string = '';
 
@@ -369,6 +372,44 @@ export struct RssReadPage {
     this.getUIContext().getPromptAction().showToast({ message: message });
   }
 
+  /**
+   * 上游 `RssReadWebController.kt:464-484`：长按命中图片后弹选项面板，
+   * 单个「保存」动作 → `viewModel.saveImage(webPic)`。
+   */
+  private onImageLongPressed(imageUrl: string): void {
+    this.imageUrlToSave = imageUrl;
+  }
+
+  @Builder
+  imageOptionSheet() {
+    Column() {
+      Text(Strings.get('select_operation'))
+        .fontSize(TITLE_SMALL).fontWeight(FontWeight.Medium)
+        .fontColor(this.themeColorTextPrimary)
+        .maxLines(1).width('100%').textAlign(TextAlign.Center)
+        .padding({ left: 56, right: 56 })
+      Row() {
+        Column() {
+          AppGlyph({ name: 'profileSave', glyphSize: 32, tint: this.themeColorAccent })
+          Text(Strings.get('action_save'))
+            .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextPrimary)
+            .maxLines(1).margin({ top: 8 })
+        }
+        .width('100%').height(100)
+        .justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+        .backgroundColor(this.themeColorSurfacePrimary).borderRadius(12)
+        .onClick(() => {
+          const imageUrl = this.imageUrlToSave;
+          this.imageUrlToSave = '';
+          this.vm.onIntent(readRssIntentSaveImage(imageUrl));
+        })
+      }
+      .width('100%').padding({ top: 12 })
+      Row().width('100%').height(24)
+    }
+    .width('100%').padding({ left: 16, right: 16, top: 16 })
+  }
+
   private updateRedirectPolicy(policy: RssRedirectPolicy): void {
     this.redirectPolicy = policy;
     this.showRedirectMenu = false;
@@ -583,6 +624,17 @@ export struct RssReadPage {
               }
             })
             .onLoadIntercept((event) => this.shouldBlockRedirect(event.data.getRequestUrl()))
+            .onContextMenuShow((event) => {
+              if (!event.param.existsImageContents()) {
+                return false;
+              }
+              const imageUrl = event.param.getSourceUrl();
+              if (imageUrl.length === 0) {
+                return false;
+              }
+              this.onImageLongPressed(imageUrl);
+              return true;
+            })
         } else {
           // 内联 HTML：走 loadData，baseUrl 按 `loadWithBaseUrl` 决定。
           Web({ src: '', controller: this.controller })
@@ -612,6 +664,17 @@ export struct RssReadPage {
               if ((this.rules.injectJs ?? '').length > 0) {
                 this.controller.runJavaScript(this.rules.injectJs ?? '').catch(() => {});
               }
+            })
+            .onContextMenuShow((event) => {
+              if (!event.param.existsImageContents()) {
+                return false;
+              }
+              const imageUrl = event.param.getSourceUrl();
+              if (imageUrl.length === 0) {
+                return false;
+              }
+              this.onImageLongPressed(imageUrl);
+              return true;
             })
         }
       }
@@ -659,6 +722,15 @@ export struct RssReadPage {
         .justifyContent(FlexAlign.Center)
         .backgroundColor('#66000000')
       }
+      // 长按存图面板宿主必须常驻（bindSheet 绑定时值为 true 才弹，见 SourceWebPage 同款做法）。
+      // 必须是 Stack 的子节点：@Entry 组件 build 只允许单一根，不能与 Stack 并列。
+      Column().width(0).height(0)
+        .bindSheet(this.imageUrlToSave.length > 0, this.imageOptionSheet(), {
+          height: SheetSize.FIT_CONTENT,
+          dragBar: true,
+          showClose: false,
+          onDisappear: () => { this.imageUrlToSave = ''; }
+        })
     }
     .width('100%')
     .height('100%')
