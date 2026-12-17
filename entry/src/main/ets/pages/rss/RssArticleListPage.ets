@@ -113,6 +113,11 @@ export struct RssArticleListPage {
    * `onNavigateToRoute(MainRouteRssSort(sourceUrl, searchKey = key))`）。
    */
   onSearch: (searchKey: string) => void = (_searchKey: string) => {};
+  /**
+   * 打开订阅源编辑页。上游 `RssSortRouteScreen` 把 `viewModel.rssSource?.sourceUrl`
+   * 交给 `MainNavGraph` 的 `onNavigateToRoute(MainRouteRssSourceEdit(it))`。
+   */
+  onEditSource: (sourceUrl: string) => void = (_sourceUrl: string) => {};
 
   /** 源状态由容器持有（上游 `RssSortViewModel`）；这里只是镜像。 */
   @State private sortState: RssSortUiStateModel = new RssSortUiStateModel(emptyRssSortUiState());
@@ -749,8 +754,12 @@ export struct RssArticleListPage {
       })
       this.menuItem(Strings.get('edit_source'), () => {
         this.showMenu = false;
-        // 上游 `onEditSource(sourceUrl)` → 打开订阅源编辑页；本地该页尚未迁移。
-        this.getUIContext().getPromptAction().showToast({ message: '订阅源编辑页尚未迁移' });
+        // 上游 `RssSortRouteScreen.kt:132-134`：`rssSource?.sourceUrl?.let(onEditSource)`。
+        const model = this.sortModel;
+        const sourceUrl = model === undefined ? '' : model.currentSourceUrl();
+        if (sourceUrl.length > 0) {
+          this.onEditSource(sourceUrl);
+        }
       })
       this.menuItem('切换布局', () => {
         this.showMenu = false;

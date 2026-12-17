@@ -17143,7 +17143,8 @@ private canWriteInto(dir: string): boolean {
           searchKey: this.rssSearchKey,
           onBack: () => { this.route = AppRoute.SUBSCRIPTIONS; },
           onOpenRead: (title: string, origin: string, link: string, openUrl: string) =>
-            this.openRssRead(title, origin, link, openUrl)
+            this.openRssRead(title, origin, link, openUrl),
+          onEditSource: (sourceUrl: string) => this.openRssSourceEdit(sourceUrl)
         })
         .transition(this.routeTransition())
         } else if (routeParam.route === AppRoute.RSS_READ) {
