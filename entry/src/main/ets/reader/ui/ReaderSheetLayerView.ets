@@ -20,6 +20,7 @@ import { ReaderContentEditSheet } from '../../components/ReaderContentEditSheet'
 import { AiTextCleanSheet } from '../../components/AiTextCleanSheet';
 import { AiTextRewriteSheet } from '../../components/AiTextRewriteSheet';
 import { AiRewritePresetConfigSheet } from '../../components/AiRewritePresetConfigSheet';
+import { ChapterSummarySheet } from '../../components/ChapterSummarySheet';
 import { BgmSceneSheet } from '../../components/BgmSceneSheet';
 import { BgmSceneTableSheet } from '../../components/BgmSceneTableSheet';
 import { DictSheet } from '../../components/DictSheet';
@@ -45,6 +46,7 @@ import { ReadAloudAudioProgress } from '../../data/repository/ReadAloudAudioRepo
 import {
   AiRewritePresetConfigUiState, AiRewritePresetUi, AiTextCleanUiState, AiTextRewriteUiState
 } from '../../model/AiReadTextModels';
+import { ChapterSummaryUiState } from '../../domain/contract/ReadAiContract';
 import { LocalReaderPage } from '../../pages/LocalReaderPaginator';
 import { ReaderMenuStyleController } from '../core/menu/ReaderMenuStyleController.ets';
 import { ReaderMoreActionController } from '../core/menu/ReaderMoreActionController.ets';
@@ -148,6 +150,8 @@ export interface ReaderSheetLayerViewDeps {
   setTextProcessingVisible: (value: boolean) => void;
 
   // ---- AI 净化 / 改写 / 改写要求配置（F-57） ----
+  chapterSummaryVisible: boolean;
+  chapterSummaryState: ChapterSummaryUiState;
   aiTextCleanVisible: boolean;
   aiTextCleanState: AiTextCleanUiState;
   aiTextRewriteVisible: boolean;
@@ -368,6 +372,17 @@ export function readerTextProcessingSheet(deps: ReaderSheetLayerViewDeps) {
     onClose: () => deps.setTextProcessingVisible(false),
     onOpenReplaceRules: () => deps.onOpenReplaceRules(),
     onUnavailableAction: (message: string) => deps.onUnavailableAction(message)
+  })
+}
+
+// 章节梗概面板（上游 `ChapterSummarySheet`）。
+@Builder
+export function readerChapterSummarySheet(deps: ReaderSheetLayerViewDeps) {
+  ChapterSummarySheet({
+    state: deps.chapterSummaryState,
+    onDismiss: () => deps.aiText.closeChapterSummary(),
+    onRetry: () => deps.aiText.retryChapterSummary(),
+    onReasoningLevelChange: (level: string) => deps.aiText.setChapterSummaryReasoningLevel(level)
   })
 }
 

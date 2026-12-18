@@ -702,8 +702,8 @@ export const READER_ACTION_OPTIONS: ReaderActionOption[] = [
   { id: 'disable_source', label: '禁用源', scopeLabel: '仅在线书籍', migrated: true },
   // 上游 `ReadBookButtonIds` 首位 ai_chat，点击派 `ReadBookIntent.OpenAiChat`。
   { id: 'ai_chat', label: 'AI 对话', scopeLabel: '', migrated: true },
-  { id: 'ai_summary', label: '章节总结', scopeLabel: '', migrated: false },
-  { id: 'ai_rewrite', label: '文本改写', scopeLabel: '', migrated: false },
+  { id: 'ai_summary', label: '章节总结', scopeLabel: '', migrated: true },
+  { id: 'ai_rewrite', label: '文本改写', scopeLabel: '', migrated: true },
   { id: 'more_actions', label: '更多操作', scopeLabel: '', migrated: true },
   { id: 'search', label: '全文搜索', scopeLabel: '', migrated: true },
   { id: 'autoPage', label: '自动翻页', scopeLabel: '', migrated: true },

@@ -31,7 +31,15 @@ import {
   buildAiRewriteSourceContentHash, buildAiRewriteReferenceContext, loadAiRewritePresets,
   aiErrorMessage, AiReferenceChapter
 } from '../../../ai/ReadAiTextSupport';
-import { AI_TASK_REWRITE_TEXT } from '../../../model/AiGeneration';
+import {
+  AI_TASK_REWRITE_TEXT, AI_REASONING_AUTO
+} from '../../../model/AiGeneration';
+import {
+  ChapterSummaryUiState, emptyChapterSummaryUiState
+} from '../../../domain/contract/ReadAiContract';
+import {
+  GenerateChapterSummaryUseCase, ChapterSummaryEvent, CHAPTER_SUMMARY_DONE
+} from '../../../domain/usecase/GenerateChapterSummaryUseCase';
 import { md5Hex32 } from '../../../data/security/BackupCrypto';
 import { AiArtifact, AiPromptPreset } from '../../../model/AiAssistant';
 import {
@@ -75,6 +83,13 @@ export interface ReaderAiTextHost {
   reloadContentProcesses(): Promise<void>;
   /** 当前选中的正文文本。 */
   currentSelectionText(): string;
+  /** 关闭阅读菜单（上游 `closeReadMenu()`，打开 AI 面板时调用）。 */
+  closeReadMenu(): void;
+
+  getChapterSummaryState(): ChapterSummaryUiState;
+  setChapterSummaryState(value: ChapterSummaryUiState): void;
+  getChapterSummaryVisible(): boolean;
+  setChapterSummaryVisible(value: boolean): void;
 
   getAiTextCleanState(): AiTextCleanUiState;
   setAiTextCleanState(value: AiTextCleanUiState): void;
@@ -99,6 +114,8 @@ export class ReaderAiTextController {
   /** 上游 `aiTextCleanStartAt` / `aiTextRewriteStartAt`：流式思考耗时的起点。 */
   private aiTextCleanStartAt: number = 0;
   private aiTextRewriteStartAt: number = 0;
+  /** 上游 `chapterSummaryJob.cancel()` 的本地等价：递增序号让在途生成的回调失效。 */
+  private chapterSummaryGeneration: number = 0;
 
   constructor(host: ReaderAiTextHost) {
     this.host = host;
@@ -247,13 +264,213 @@ export class ReaderAiTextController {
     this.host.showAiToast(Strings.get('ai_text_clean_rule_created'));
   }
 
+  // ===== 章节梗概（上游 ReadAiDelegate.generateChapterSummary 一条链）=====
+
+  /** 上游 `openChapterSummary()`：关菜单 → 立即置 loading → 弹面板 → 起生成。 */
+  async openChapterSummary(): Promise<void> {
+    const book = this.host.book;
+    if (book === undefined || book === null) {
+      return;
+    }
+    const chapterIndex = this.host.readerChapterIndex();
+    this.host.closeReadMenu();
+    const fresh = emptyChapterSummaryUiState();
+    fresh.bookUrl = book.id;
+    fresh.chapterIndex = chapterIndex;
+    fresh.chapterTitle = this.host.displayChapterTitle;
+    fresh.reasoningLevel = this.host.getChapterSummaryState().reasoningLevel;
+    fresh.isLoading = true;
+    this.host.setChapterSummaryState(fresh);
+    this.host.setChapterSummaryVisible(true);
+    await this.generateChapterSummary(book.id, chapterIndex);
+  }
+
+  /** 上游 `retryChapterSummary()`：清结果/思考/耗时/错误，再原书原章重跑。 */
+  async retryChapterSummary(): Promise<void> {
+    const state = this.host.getChapterSummaryState();
+    if (state.bookUrl.length === 0 || state.chapterIndex < 0) {
+      return;
+    }
+    const next = this.copyChapterSummaryState(state);
+    next.isLoading = true;
+    next.summary = '';
+    next.reasoningText = '';
+    next.thinkingDuration = 0;
+    next.errorMessage = '';
+    this.host.setChapterSummaryState(next);
+    await this.generateChapterSummary(state.bookUrl, state.chapterIndex);
+  }
+
+  /**
+   * 上游 `generateChapterSummary(bookUrl, chapterIndex)`。
+   *
+   * 本地无 `AiTaskManager` 的变更订阅：上游的 `start + observeTask.collect` 合并为
+   * `executeStream` 一边收流一边写状态（与 `CleanSelectedTextUseCase` 同一范式）。
+   * 过期回调用 generation 计数丢弃，等价于上游的 `isCurrentChapterSummary` + job.cancel。
+   */
+  private async generateChapterSummary(bookUrl: string, chapterIndex: number): Promise<void> {
+    const generation = ++this.chapterSummaryGeneration;
+    const context = this.host.getHostContext();
+    const book = this.host.book;
+    if (book === undefined || book === null || book.id !== bookUrl || context === undefined) {
+      this.updateChapterSummaryError(bookUrl, chapterIndex, Strings.get('ai_chapter_changed'));
+      return;
+    }
+    let chapters: BookChapter[] = [];
+    try {
+      // chapters 表以完整路径（books.bookUrl → Book.contentPath）为关联键；
+      // book.id 只是「文件名去扩展名」的短 id，用它查必然得到空列表（面板报「无章节」）。
+      // 上游对应物是 host.findChapter(book.bookUrl, chapterIndex)，用的是完整 bookUrl。
+      chapters = await appContainer().book.getChapterList(context, book.contentPath ?? book.id);
+    } catch (_) {
+      chapters = [];
+    }
+    let chapter: BookChapter | undefined = undefined;
+    for (let index = 0; index < chapters.length; index++) {
+      if (chapters[index].index === chapterIndex) {
+        chapter = chapters[index];
+        break;
+      }
+    }
+    if (chapter === undefined) {
+      this.updateChapterSummaryError(bookUrl, chapterIndex, Strings.get('no_chapter'));
+      return;
+    }
+    let content = '';
+    try {
+      content = await appContainer().book.readChapter(book, chapter.title, chapterIndex, undefined, chapters);
+    } catch (_) {
+      content = '';
+    }
+    if (content.trim().length === 0) {
+      this.updateChapterSummaryError(bookUrl, chapterIndex,
+        Strings.get('ai_chapter_content_unavailable'));
+      return;
+    }
+    const startAt = Date.now();
+    const useCase = new GenerateChapterSummaryUseCase();
+    try {
+      await useCase.executeStream(context, book, chapter, {
+        onContent: (text: string) => {
+          if (!this.isCurrentChapterSummary(bookUrl, chapterIndex, generation)) {
+            return;
+          }
+          const current = this.host.getChapterSummaryState();
+          const next = this.copyChapterSummaryState(current);
+          next.isLoading = true;
+          next.summary = current.summary + text;
+          next.errorMessage = '';
+          this.host.setChapterSummaryState(next);
+        },
+        onReasoning: (text: string) => {
+          if (!this.isCurrentChapterSummary(bookUrl, chapterIndex, generation)) {
+            return;
+          }
+          const next = this.copyChapterSummaryState(this.host.getChapterSummaryState());
+          next.reasoningText += text;
+          next.thinkingDuration = Date.now() - startAt;
+          this.host.setChapterSummaryState(next);
+        },
+        onDone: (event: ChapterSummaryEvent) => {
+          if (!this.isCurrentChapterSummary(bookUrl, chapterIndex, generation)) {
+            return;
+          }
+          const next = this.copyChapterSummaryState(this.host.getChapterSummaryState());
+          next.isLoading = false;
+          next.thinkingDuration = Date.now() - startAt;
+          next.errorMessage = '';
+          if (event.kind === CHAPTER_SUMMARY_DONE) {
+            next.summary = event.text;
+            if (event.reasoning !== undefined) {
+              next.reasoningText = event.reasoning;
+            }
+          }
+          this.host.setChapterSummaryState(next);
+        }
+      }, content, undefined, this.host.getChapterSummaryState().reasoningLevel);
+    } catch (error) {
+      if (!this.isCurrentChapterSummary(bookUrl, chapterIndex, generation)) {
+        return;
+      }
+      const next = this.copyChapterSummaryState(this.host.getChapterSummaryState());
+      next.isLoading = false;
+      next.thinkingDuration = Date.now() - startAt;
+      next.errorMessage = aiErrorMessage(error);
+      this.host.setChapterSummaryState(next);
+    }
+  }
+
+  /** 上游 `isCurrentChapterSummary()` + generation 计数：面板关了或书/章变了都不接收旧回调。 */
+  private isCurrentChapterSummary(bookUrl: string, chapterIndex: number, generation: number): boolean {
+    const state = this.host.getChapterSummaryState();
+    return this.host.getChapterSummaryVisible() &&
+      generation === this.chapterSummaryGeneration &&
+      state.bookUrl === bookUrl && state.chapterIndex === chapterIndex;
+  }
+
+  /** 上游 `updateChapterSummaryError()`：非当前面板的结果直接丢弃。 */
+  private updateChapterSummaryError(bookUrl: string, chapterIndex: number, message: string): void {
+    if (!this.host.getChapterSummaryVisible() ||
+      this.host.getChapterSummaryState().bookUrl !== bookUrl ||
+      this.host.getChapterSummaryState().chapterIndex !== chapterIndex) {
+      return;
+    }
+    const next = this.copyChapterSummaryState(this.host.getChapterSummaryState());
+    next.isLoading = false;
+    next.errorMessage = message;
+    this.host.setChapterSummaryState(next);
+  }
+
+  /** 上游 `setChapterSummaryReasoningLevel()`。 */
+  setChapterSummaryReasoningLevel(level: string): void {
+    const next = this.copyChapterSummaryState(this.host.getChapterSummaryState());
+    next.reasoningLevel = level;
+    this.host.setChapterSummaryState(next);
+  }
+
+  /** 上游 `onSheetDismissed(ChapterSummary)`：取消在途任务并清空子状态。 */
+  closeChapterSummary(): void {
+    this.chapterSummaryGeneration++;
+    this.host.setChapterSummaryVisible(false);
+    this.host.setChapterSummaryState(emptyChapterSummaryUiState());
+  }
+
+  /** 章节梗概状态的显式拷贝（ArkTS 名义类型，逐字段赋值）。 */
+  copyChapterSummaryState(source: ChapterSummaryUiState): ChapterSummaryUiState {
+    return {
+      bookUrl: source.bookUrl,
+      chapterIndex: source.chapterIndex,
+      chapterTitle: source.chapterTitle,
+      reasoningLevel: source.reasoningLevel,
+      isLoading: source.isLoading,
+      summary: source.summary,
+      reasoningText: source.reasoningText,
+      thinkingDuration: source.thinkingDuration,
+      errorMessage: source.errorMessage
+    };
+  }
+
+  /**
+   * 上游 `openAiCurrentChapterRewrite()`：取整章有效正文 trim，空则 toast，否则按整章打开改写面板。
+   * 本地取 `localSemanticContent`（未过替换规则，与梗概的正文口径一致）。
+   */
+  async openAiCurrentChapterRewrite(): Promise<void> {
+    const text = this.host.localSemanticContent.trim();
+    if (text.length === 0) {
+      this.host.showAiToast(Strings.get('ai_chapter_content_unavailable'));
+      return;
+    }
+    await this.openAiTextRewrite(text, 0);
+  }
+
   /**
    * 上游 `openAiTextRewrite(text, chapterIndex, chapterPosition)`（suspend）：
    * 还要取章节标题、装载改写预设、按选区指纹查历史。
+   * `text` / `chapterPosition` 仅在整章改写链路显式传入；划词链路继续取选区与插入点。
    */
-  async openAiTextRewrite(): Promise<void> {
-    const text = this.host.currentSelectionText();
-    if (text.trim().length === 0) {
+  async openAiTextRewrite(text?: string, chapterPosition?: number): Promise<void> {
+    const rewriteText = text !== undefined ? text : this.host.currentSelectionText();
+    if (rewriteText.trim().length === 0) {
       this.host.showAiToast('请先选择需要改写的文字');
       return;
     }
@@ -263,11 +480,12 @@ export class ReaderAiTextController {
       return;
     }
     const chapterIndex = this.host.readerChapterIndex();
-    const chapterPosition = Math.max(0, this.host.getPendingMarkingStart());
-    const selection = buildSelectionContext(this.host.localSemanticContent, text, chapterPosition);
+    const position = chapterPosition !== undefined ? chapterPosition : Math.max(0, this.host.getPendingMarkingStart());
+    const selection = buildSelectionContext(this.host.localSemanticContent, rewriteText, position);
     let chapterTitle = this.host.displayChapterTitle;
     try {
-      const chapters = await appContainer().book.getChapterList(context, this.host.book.id);
+      const chapters = await appContainer().book.getChapterList(context,
+        this.host.book.contentPath ?? this.host.book.id);
       for (let index = 0; index < chapters.length; index++) {
         if (chapters[index].index === chapterIndex) {
           chapterTitle = chapters[index].title;
@@ -289,13 +507,13 @@ export class ReaderAiTextController {
     if (selectedPresetId.length === 0 && presets.length > 0) {
       selectedPresetId = presets[0].id;
     }
-    const sourceContentHash = buildAiRewriteSourceContentHash(text, this.host.paragraphIndent);
+    const sourceContentHash = buildAiRewriteSourceContentHash(rewriteText, this.host.paragraphIndent);
     const request: PendingAiTextRewriteRequest = {
       bookUrl: this.host.book.id,
       chapterIndex: chapterIndex,
       chapterTitle: chapterTitle,
-      chapterPosition: chapterPosition,
-      originalText: text,
+      chapterPosition: position,
+      originalText: rewriteText,
       contextBefore: selection.contextBefore,
       contextAfter: selection.contextAfter,
       sourceContentHash: sourceContentHash
@@ -317,7 +535,7 @@ export class ReaderAiTextController {
       fresh.chapterIndex = request.chapterIndex;
       fresh.chapterTitle = chapterTitle;
       fresh.reasoningLevel = previous.reasoningLevel;
-      fresh.originalText = text;
+      fresh.originalText = rewriteText;
       fresh.presets = presets;
       fresh.selectedPresetId = selectedPresetId;
       fresh.temporaryInstruction = previous.temporaryInstruction;
@@ -498,7 +716,9 @@ export class ReaderAiTextController {
     }
     let chapters: BookChapter[] = [];
     try {
-      chapters = await appContainer().book.getChapterList(context, request.bookUrl);
+      // 与章节总结同源：chapters 表按完整路径关联，request.bookUrl 是短 id，不能作查询键。
+      chapters = await appContainer().book.getChapterList(context,
+        this.host.book.contentPath ?? this.host.book.id);
     } catch (_) {
       return emptyAiRewriteReferenceContext();
     }

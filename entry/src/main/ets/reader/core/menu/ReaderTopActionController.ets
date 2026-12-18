@@ -56,6 +56,10 @@ export interface ReaderTopActionHost {
   setOnDisableSource(next: () => void): void;
   getOnOpenAiChat(): () => void;
   setOnOpenAiChat(next: () => void): void;
+  getOnOpenChapterSummary(): () => void;
+  setOnOpenChapterSummary(next: () => void): void;
+  getOnOpenAiCurrentChapterRewrite(): () => void;
+  setOnOpenAiCurrentChapterRewrite(next: () => void): void;
   getOnOpenCatalog(): () => void;
   setOnOpenCatalog(next: () => void): void;
   getOnOpenChangeSource(): () => void;
@@ -229,6 +233,22 @@ export class ReaderTopActionController {
 
   set onOpenAiChat(next: () => void) {
     this.host.setOnOpenAiChat(next);
+  }
+
+  get onOpenChapterSummary(): () => void {
+    return this.host.getOnOpenChapterSummary();
+  }
+
+  set onOpenChapterSummary(next: () => void) {
+    this.host.setOnOpenChapterSummary(next);
+  }
+
+  get onOpenAiCurrentChapterRewrite(): () => void {
+    return this.host.getOnOpenAiCurrentChapterRewrite();
+  }
+
+  set onOpenAiCurrentChapterRewrite(next: () => void) {
+    this.host.setOnOpenAiCurrentChapterRewrite(next);
   }
 
   get onOpenCatalog(): () => void {
@@ -563,6 +583,10 @@ export class ReaderTopActionController {
     else if (kind === 'edit_source') { this.onOpenSourceEdit(); }
     else if (kind === 'disable_source') { this.onDisableSource(); }
     else if (kind === 'ai_chat') { this.onOpenAiChat(); }
+    // 上游 `ReadMenuActionDefs.kt:465-469`：ai_summary / ai_rewrite 分别派
+    // OpenChapterSummary / OpenAiCurrentChapterRewrite（本地两个面板都在阅读页内部）。
+    else if (kind === 'ai_summary') { this.onOpenChapterSummary(); }
+    else if (kind === 'ai_rewrite') { this.onOpenAiCurrentChapterRewrite(); }
     // 上游 `ReadMenuActionDefs.kt:337-341`：点「自定义按钮」传 false，长按传 true。
     else if (kind === 'source_custom_button') { this.onRunSourceCustomButton(false); }
     else { this.onUnavailableAction(this.getBottomActionLabel(kind) + '功能尚未迁移'); }

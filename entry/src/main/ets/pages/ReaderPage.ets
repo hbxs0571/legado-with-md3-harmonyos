@@ -175,6 +175,7 @@ import {
 // 每个弹层一个绘制函数，可见性判断留在 build() 体内（见 build() 处注释）。
 import {
   readerAiRewritePresetConfigSheet,
+  readerChapterSummarySheet,
   readerAiTextCleanSheet,
   readerAiTextRewriteSheet,
   readerAudioDownloadSheet,
@@ -252,6 +253,7 @@ import {
   AiTextCleanUiState, AiTextRewriteUiState, AiRewritePresetConfigUiState, AiRewritePresetUi,
   emptyAiTextCleanState, emptyAiTextRewriteState, emptyAiRewritePresetConfigState
 } from '../model/AiReadTextModels';
+import { ChapterSummaryUiState, emptyChapterSummaryUiState } from '../domain/contract/ReadAiContract';
 import { CleanSelectedTextUseCase, aiCleanReasoningLevel } from '../domain/usecase/CleanSelectedTextUseCase';
 import { AiTextFactoryUseCase } from '../domain/usecase/AiTextFactoryUseCase';
 import {
@@ -1143,6 +1145,9 @@ export struct ReaderPage {
   /** 编辑弹层显隐；标题/正文/折叠开关/片段扫描都搬进 `ReaderContentEditSheet`。 */
   @State contentEditVisible: boolean = false;
   @State textProcessingVisible: boolean = false;
+  // 章节梗概面板（上游 `ChapterSummarySheet`）。
+  @State chapterSummaryVisible: boolean = false;
+  @State chapterSummaryState: ChapterSummaryUiState = emptyChapterSummaryUiState();
   // F-57：划词净化 / 划词改写三块状态，对齐上游 `ReadAiUiState` 的三个分支。
   @State aiTextCleanState: AiTextCleanUiState = emptyAiTextCleanState();
   @State aiTextCleanVisible: boolean = false;
@@ -1370,6 +1375,16 @@ export struct ReaderPage {
   /** 打开 AI 对话（上游 `ReadMenuActionDefs.kt:463` 的 ai_chat → `ReadBookIntent.OpenAiChat`）。 */
   onOpenAiChat: () => void = () => {};
   /**
+   * 打开章节梗概（上游 `ReadMenuActionDefs.kt:465-469` 的 ai_summary → OpenChapterSummary）。
+   * 面板在阅读页内部，无需宿主注入，默认实现直接走页面自己的控制器。
+   */
+  onOpenChapterSummary: () => void = () => { this.aiTextLogic.openChapterSummary(); };
+  /**
+   * 打开整章改写（上游 `ReadMenuActionDefs.kt:465-469` 的 ai_rewrite → OpenAiCurrentChapterRewrite）。
+   * 同上，面板在阅读页内部。
+   */
+  onOpenAiCurrentChapterRewrite: () => void = () => { this.aiTextLogic.openAiCurrentChapterRewrite(); };
+  /**
    * 底栏内嵌子路由（C-32）：上游把「阅读设置」放在底栏 Surface 内部展开
    * （`ReadBookMenuBar.kt:374 expanded = route != Main` + `:634-740` 的 AnimatedContent
    * 按 ReadBookMenuRoute 切内容），不是独立页面。本地把设置面板由上层以插槽形式传进来，
@@ -1532,6 +1547,14 @@ export struct ReaderPage {
   setAiRewritePresetConfigState(value: AiRewritePresetConfigUiState): void { this.aiRewritePresetConfigState = value; }
   getAiRewritePresetConfigVisible(): boolean { return this.aiRewritePresetConfigVisible; }
   setAiRewritePresetConfigVisible(value: boolean): void { this.aiRewritePresetConfigVisible = value; }
+
+  // 章节梗概状态的读写桥（全局 @Builder 不能直接写页面 @State）。
+  getChapterSummaryState(): ChapterSummaryUiState { return this.chapterSummaryState; }
+  setChapterSummaryState(value: ChapterSummaryUiState): void { this.chapterSummaryState = value; }
+  getChapterSummaryVisible(): boolean { return this.chapterSummaryVisible; }
+  setChapterSummaryVisible(value: boolean): void { this.chapterSummaryVisible = value; }
+  /** 上游 `closeReadMenu()`：直接复位菜单态（本地就是 controlsVisible）。 */
+  closeReadMenu(): void { this.controlsVisible = false; }
 
   /**
    * 窗口控制逻辑（屏幕方向 / 常亮 / 系统栏 / 状态栏图标 / 窗口亮度）。
@@ -1792,6 +1815,10 @@ export struct ReaderPage {
   setOnDisableSource(next: () => void): void { this.onDisableSource = next; }
   getOnOpenAiChat(): () => void { return this.onOpenAiChat; }
   setOnOpenAiChat(next: () => void): void { this.onOpenAiChat = next; }
+  getOnOpenChapterSummary(): () => void { return this.onOpenChapterSummary; }
+  setOnOpenChapterSummary(next: () => void): void { this.onOpenChapterSummary = next; }
+  getOnOpenAiCurrentChapterRewrite(): () => void { return this.onOpenAiCurrentChapterRewrite; }
+  setOnOpenAiCurrentChapterRewrite(next: () => void): void { this.onOpenAiCurrentChapterRewrite = next; }
   getOnOpenCatalog(): () => void { return this.onOpenCatalog; }
   setOnOpenCatalog(next: () => void): void { this.onOpenCatalog = next; }
   getOnOpenChangeSource(): () => void { return this.onOpenChangeSource; }
@@ -2593,6 +2620,8 @@ export struct ReaderPage {
       aiTextRewriteState: this.aiTextRewriteState,
       aiRewritePresetConfigVisible: this.aiRewritePresetConfigVisible,
       aiRewritePresetConfigState: this.aiRewritePresetConfigState,
+      chapterSummaryVisible: this.chapterSummaryVisible,
+      chapterSummaryState: this.chapterSummaryState,
       setAiTextRewriteState: (value: AiTextRewriteUiState): void => { this.setAiTextRewriteState(value); },
 
       bgmSceneVisible: this.bgmSceneVisible,
@@ -4965,6 +4994,11 @@ export struct ReaderPage {
 
       if (this.textProcessingVisible) {
         readerTextProcessingSheet(this.readerSheetLayerViewDeps())
+      }
+
+      // 章节梗概面板（上游 `ChapterSummarySheet`）。
+      if (this.chapterSummaryVisible) {
+        readerChapterSummarySheet(this.readerSheetLayerViewDeps())
       }
 
       // F-57：划词净化面板（上游 `AiTextCleanSheet`）。
