@@ -6,16 +6,14 @@ import { ReaderBookmark } from '../model/ReaderBookmark';
 import { ReaderMarking } from '../model/ReaderMarking';
 import { BookCover } from '../components/BookCover';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
-import { BookRepository } from '../data/repository/BookRepository';
-import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
-import { ReplaceRuleRepository } from '../data/repository/ReplaceRuleRepository';
+import { DownloadState } from '../bookSource/ChapterDownloadQueue';
 import { formatReadableText } from '../lib/HtmlFormatter';
-import { TocRefreshOutcome, RefreshTocUseCase } from '../domain/usecase/RefreshTocUseCase';
-import { AppLog } from '../lib/AppLog';
 import { BODY_SMALL, BODY_SMALL_LINE_HEIGHT, LABEL_LARGE, LABEL_MEDIUM, LABEL_MEDIUM_LINE_HEIGHT, LABEL_SMALL, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+import { TocViewModel, TocHost } from '../viewmodel/TocViewModel';
+import { TocIntent, TocIntentKind, TocEffect, TocUiState, tocIntent } from '../domain/contract/TocContract';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const CATALOG_MENU_WIDTH: number = 260;
@@ -57,8 +55,8 @@ interface CatalogChapter {
  * 屏幕外的行不组合，滚动时只组合进入视口的那些行。原来用 `ForEach` 一次性组合
  * 全部章节，1378 章的书一打开就要给每一章建节点，滑动自然卡。
  *
- * 数据只在 `rebuildChapterView()` 里整批换一次（`onDataReloaded()`），
- * 不做逐帧重算——对齐上游 `TocViewModel.filterData` 是 `uiState` 派生值、
+  * 数据只在 TocViewModel 的派生计算里整批换一次（applySnapshot），
+  * 不做逐帧重算——对齐上游 `TocViewModel.filterData` 是 `uiState` 派生值、
  * 不是每次读取都重算。
  */
 class CatalogChapterDataSource implements IDataSource {
@@ -165,15 +163,21 @@ export struct CatalogPage {
    */
   @Prop initialTab: number = 1;
   @State selectedTab: number = 1;
-  @State @Watch('onChapterViewInputChanged') query: string = '';
+  /** 目录搜索词：变化经 dispatch('SetSearchQuery') 进 VM，VM 回推此镜像字段。 */
+  @State query: string = '';
   /** 书签/笔记页共用的搜索词，对应上游 `TocActionState.searchKey`。 */
   @State markQuery: string = '';
   /** 目录行的派生结果：按搜索词、折叠态、排序算一次，绘制时直接读。 */
   @State chapterView: CatalogChapter[] = [];
   /** 目录行的惰性数据源，与 chapterView 同步整批替换。 */
   private chapterDataSource: CatalogChapterDataSource = new CatalogChapterDataSource();
+  /** 目录业务状态容器（对齐上游 `TocViewModel`，由本页面持有）。 */
+  private tocModel: TocViewModel | undefined = undefined;
+  /** 上次回推的章节行引用；变了就作废按标题反查的当前章缓存。 */
+  private lastChapterRowsRef: BookChapter[] | undefined = undefined;
   /** 已折叠的卷头章节下标。 */
-  @State @Watch('onChapterViewInputChanged') collapsedVolumes: Set<number> = new Set<number>();
+  /** 已折叠的卷头章节下标：变化经 VM 的折叠 Intent 闭环，VM 回推此镜像字段。 */
+  @State collapsedVolumes: Set<number> = new Set<number>();
   /** 吸顶显示的卷名；空串表示不显示。对齐上游 `stickyVolume`。 */
   @State stickyVolumeTitle: string = '';
   /** 列表首个可见项下标，吸顶判定要用。 */
@@ -253,10 +257,9 @@ export struct CatalogPage {
   /**
    * 当前阅读章下标的缓存（-1 = 还没算）。
    *
-   * 原来 book.chapterIndex 为空时，每个渲染的章节行都要调一次 getAllChapters()：
-   * 那个函数把整本标题重建成新数组再 indexOf 线性找——992 章的目录滚动时每帧要拷
-   * 上千个字符串，GC 抖动就是「目录滑动卡」。上游 Book.durChapterIndex 是内存字段，
-   * 不存在按行重算，这里按同样口径只缓存一次。
+   * 原来 book.chapterIndex 为空时，每个渲染的章节行都要按标题线性反查一次：
+   * 992 章的目录滚动时每帧要拷上千个字符串，GC 抖动就是「目录滑动卡」。
+   * 上游 Book.durChapterIndex 是内存字段，不存在按行重算，这里按同样口径只缓存一次。
    */
   private resolvedChapterIndex: number = -1;
 
@@ -282,9 +285,7 @@ export struct CatalogPage {
     }
     // 只读章节行：字数在切章时已经写进 chapters 表的 wordCount 字段，
     // 目录页不再逐章读正文重算（上游 BookChapter.wordCount 同口径）。
-    this.loadChapterRows();
-    this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.refreshChapterDownloadStates());
-    this.refreshChapterDownloadStates();
+    this.bindTocModel();
   }
 
   aboutToDisappear(): void {
@@ -296,10 +297,77 @@ export struct CatalogPage {
     values.set('catalogMoreVisible', this.catalogMoreVisible);
     values.set('bookmarkExportVisible', this.bookmarkExportVisible);
     void UiStateStore.commit(this.getUIContext().getHostContext() as Context, CATALOG_UI_NAMESPACE, values);
-    if (this.downloadUnsubscribe !== undefined) {
-      this.downloadUnsubscribe();
-      this.downloadUnsubscribe = undefined;
+    if (this.tocModel !== undefined) {
+      this.tocModel.dispose();
+      this.tocModel = undefined;
     }
+  }
+
+  /**
+   * 建目录业务容器并对接本页（对齐上游 `TocViewModel` 由父级持有、页面收 state 的范式）。
+   * 页面只保留 ArkUI 组件树与纯 UI 态；章节行/派生目录行/折叠卷/搜索词/多选态/
+   * 下载状态归容器，写操作经 `dispatch` 流转，容器整份回推到本页镜像 @State 字段。
+   */
+  private bindTocModel(): void {
+    const context = this.getUIContext().getHostContext() as Context;
+    const model = new TocViewModel();
+    const host: TocHost = {
+      onAddBookmarksForChapters: (indexes: number[]): void => this.onAddBookmarksForChapters(indexes),
+      onDownloadSelectedChapters: (indexes: number[]): void => this.onDownloadSelectedChapters(indexes),
+      onDeleteAssignmentsForChapters: (indexes: number[]): void => this.onDeleteAssignmentsForChapters(indexes),
+      onDeleteAudioDownloadsForChapters: (indexes: number[]): void => this.onDeleteAudioDownloadsForChapters(indexes)
+    };
+    model.bindHost(host);
+    model.bindEffectSink((effect: TocEffect): void => {
+      if (effect.kind === 'ShowMessage') { this.onUnavailableAction(effect.message); }
+    });
+    // 先挂到本页，applySnapshot 回推时触发的 @Watch 回调才能拿到容器。
+    this.tocModel = model;
+    model.bindStateSink((state: TocUiState): void => {
+      this.applySnapshot(state);
+    });
+    // 先注入父级 @Prop，start 里的 loadChapterRows 才拿得到正确的 book。
+    model.attachConfig(this.book, this.useTitleReplacement, this.ascending);
+    model.start(context);
+  }
+
+  /** 容器整份回推 → 本页同名镜像 @State（对齐 ExploreShowPage.applySnapshot）。 */
+  private applySnapshot(state: TocUiState): void {
+    // 章节行整批换新（首次加载/后台刷新）→ 按标题反查的当前章下标作废。
+    if (state.chapterRows !== this.lastChapterRowsRef) {
+      this.resolvedChapterIndex = -1;
+      this.lastChapterRowsRef = state.chapterRows;
+    }
+    this.chapterRows = state.chapterRows;
+    this.chapterView = state.chapterView;
+    this.chapterDataSource.setItems(state.chapterView);
+    this.collapsedVolumes = state.collapsedVolumes;
+    this.query = state.query;
+    this.selectionMode = state.selectionMode;
+    this.selectedChapterIndexes = state.selectedChapterIndexes;
+    this.chapterDownloadStates = state.chapterDownloadStates;
+  }
+
+  /** 所有业务 Intent 转给容器；context 在这里注入。 */
+  private dispatch(intent: TocIntent): void {
+    const model = this.tocModel;
+    const context = this.getUIContext().getHostContext() as Context;
+    if (model === undefined || context === undefined) { return; }
+    model.onIntent(context, intent);
+  }
+
+  /** 便捷：造一条带章节下标的 Intent 并转给容器。 */
+  private dispatchIndex(kind: TocIntentKind, index: number): void {
+    const intent = tocIntent(kind);
+    intent.index = index;
+    this.dispatch(intent);
+  }
+
+  /** 便捷：造一条带搜索词的 Intent 并转给容器。 */
+  private dispatchQuery(query: string): void {
+    const intent = tocIntent('SetSearchQuery');
+    intent.query = query;
+    this.dispatch(intent);
   }
 
   /**
@@ -312,25 +380,6 @@ export struct CatalogPage {
       return true;
     }
     return false;
-  }
-
-  /** 批2（TXT:343）：把队列里每章的档位摊成 Map，整表换新才触发列表刷新。 */
-  private refreshChapterDownloadStates(): void {
-    if (!appContainer().book.isOnlineBook(this.book)) {
-      if (this.chapterDownloadStates.size > 0) {
-        this.chapterDownloadStates = new Map<number, DownloadState>();
-      }
-      return;
-    }
-    const bookUrl = this.book.contentPath ?? this.book.androidOriginalPath ?? '';
-    const next = new Map<number, DownloadState>();
-    this.chapterRows.forEach((row: BookChapter) => {
-      const state = ChapterDownloadQueue.chapterState(bookUrl, row.index);
-      if (state !== 'idle') {
-        next.set(row.index, state);
-      }
-    });
-    this.chapterDownloadStates = next;
   }
 
   private chapterDownloadStateOf(chapterIndex: number): DownloadState {
@@ -378,85 +427,7 @@ export struct CatalogPage {
 
   /** 点图标：空闲/失败/完成 → 只把这章入队；排队中/下载中 → 停整本（队列按书停，没有单章取消）。 */
   private toggleChapterDownload(chapterIndex: number): void {
-    const bookUrl = this.book.contentPath ?? this.book.androidOriginalPath ?? '';
-    const state = this.chapterDownloadStateOf(chapterIndex);
-    if (state === 'queued' || state === 'running') {
-      ChapterDownloadQueue.stop(bookUrl);
-      this.refreshChapterDownloadStates();
-      return;
-    }
-    const row = this.chapterRows.find((item: BookChapter) => item.index === chapterIndex);
-    if (row === undefined) {
-      return;
-    }
-    ChapterDownloadQueue.enqueue(this.book, [row]);
-    this.refreshChapterDownloadStates();
-  }
-
-  private async loadChapterRows(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      this.chapterRows = await appContainer().book.loadChapters(context, this.book);
-    } catch (error) {
-      this.chapterRows = [];
-      this.onUnavailableAction(`目录加载失败：${error instanceof Error ? error.message : `${error}`}`);
-      return;
-    }
-    // 在线目录失败时 loadChapters 静默返回空数组，靠 lastTocError 区分「加载失败」
-    // 与「真的没有目录」，避免把网络错误误报成「这本书没有目录」（:314）。
-    if (appContainer().book.lastTocError.length > 0) {
-      this.onUnavailableAction(`目录加载失败：${appContainer().book.lastTocError}`);
-    }
-    // 章节行整批换新，按标题反查出来的当前章下标作废。
-    this.resolvedChapterIndex = -1;
-    this.rebuildChapterView();
-    // 章节行到位后才有下标可比，补算一次下载状态（TXT:343）。
-    this.refreshChapterDownloadStates();
-    this.refreshTocInBackground();
-  }
-
-  /**
-   * 目录先用库里的即时显示，网络刷新放到后台补齐。
-   *
-   * 对齐上游 ReadBook.upToc()（ReadBook.kt:1814-1833）：目录页打开时读的是 chapters 表，
-   * 只有「距上次检查超过 10 分钟」（RefreshTocUseCase.needsCheck）时才后台再抓一次，
-   * 章数与本地不同才整批换掉列表。这样慢的网络请求不再挡在打开目录前面，
-   * 也不会把用户正在看的位置冲掉。
-   */
-  private refreshTocInBackground(): void {
-    if (!RefreshTocUseCase.needsCheck(this.book)) {
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return;
-    }
-    const bookUrl = this.book.contentPath ?? this.book.androidOriginalPath ?? '';
-    if (bookUrl.length === 0) {
-      return;
-    }
-    RefreshTocUseCase.execute(context, bookUrl).then((outcome: TocRefreshOutcome): void => {
-      const rows = outcome.chapters;
-      if (rows.length === 0 || rows.length === this.chapterRows.length) {
-        return;
-      }
-      this.chapterRows = rows;
-      this.resolvedChapterIndex = -1;
-      this.rebuildChapterView();
-      this.refreshChapterDownloadStates();
-    }).catch((error: Error): void => {
-      // 后台刷新失败不影响已经显示的目录，只记日志。
-      AppLog.put('[Catalog] 后台刷新目录失败 ' + bookUrl + ' ' + error.message);
-    });
-  }
-
-  private getAllChapters(): string[] {
-    const titles: string[] = [];
-    this.chapterRows.forEach((row: BookChapter) => {
-      titles.push(row.title);
-    });
-    return titles;
+    this.dispatchIndex('DownloadChapter', chapterIndex);
   }
 
   /**
@@ -471,116 +442,25 @@ export struct CatalogPage {
       return fixed;
     }
     if (this.resolvedChapterIndex < 0) {
-      this.resolvedChapterIndex = this.getAllChapters().indexOf(this.selectedChapter);
+      const titles: string[] = [];
+      this.chapterRows.forEach((row: BookChapter): void => { titles.push(row.title); });
+      this.resolvedChapterIndex = titles.indexOf(this.selectedChapter);
     }
     return this.resolvedChapterIndex;
   }
 
   /**
-   * 重算目录行：只在「章节行变了 / 搜索词变了 / 折叠态变了 / 排序变了」时调一次。
-   *
-   * 原来是 `getChapters()` 在 `build()` 里被调用两次、且在吸顶判定与滚动定位里各调一次，
-   * 每一次都要对全书跑一遍标题替换正则 + 过滤 + 逆序，等于每帧重算一遍整张表——
-   * 这就是「目录滑动卡」的主因。对齐上游 `TocViewModel.filterData`：
-   * 它是 `uiState` 的派生值，输入不变就不重算。
-   */
-  private rebuildChapterView(): void {
-    const keyword = this.query.trim();
-    const rows = this.chapterRows;
-    const chapters: CatalogChapter[] = [];
-    const searching = keyword.length > 0;
-    let insideCollapsedVolume = false;
-    for (let index = 0; index < rows.length; index++) {
-      const row = rows[index];
-      if (row === undefined) { continue; }
-      const isVolume = row.isVolume;
-      if (!searching) {
-        if (isVolume) { insideCollapsedVolume = this.collapsedVolumes.has(index); }
-        else if (insideCollapsedVolume) { continue; }
-      }
-      const displayTitle = this.useTitleReplacement ? appContainer().replaceRule.applyTitle(this.book, row.title) : row.title;
-      // 搜索时卷名永远保留（上游 TocViewModel.filterData：`it.displayTitle.contains(key, true) || it.chapter.isVolume`），
-      // 否则搜卷内某一章时，结果里看不出这章属于哪一卷。
-      // 忽略大小写同样对齐上游的 `contains(key, true)`，英文书名/章节名才搜得到。
-      const matched = displayTitle.toLowerCase().includes(keyword.toLowerCase());
-      if (matched || (searching && isVolume)) {
-        chapters.push({ title: displayTitle, index: index, isVolume: isVolume,
-          isInVolume: !isVolume && this.isInsideAnyVolume(index, rows),
-          tocLevel: row.tocLevel,
-          // 预存字段直接用，不在这里读正文：上游 BookChapter.wordCount 同口径。
-          wordCount: row.wordCount ?? '' });
-      }
-    }
-    if (this.ascending) {
-      this.setChapterView(chapters);
-      return;
-    }
-    this.setChapterView(this.reverseTocHierarchy(chapters, rows));
-  }
-
-  /**
-   * 逆序：保「父在子前」。
-   *
-   * 上游 `TocHierarchy.kt:56-86` 的 `reverseTocHierarchy()` 是先把章节按卷分组、
-   * 整组倒排、组内章节再倒排，所以倒序后卷标题仍排在它的子章之前。
-   * 原来只把整个数组 `for (i = len-1; i >= 0; i--)` 翻一遍，卷标题会掉到子章后面。
-   */
-  private reverseTocHierarchy(chapters: CatalogChapter[], rows: BookChapter[]): CatalogChapter[] {
-    const reversed: CatalogChapter[] = [];
-    let volumeHead: CatalogChapter | undefined = undefined;
-    let buffer: CatalogChapter[] = [];
-    const flush = (): void => {
-      if (volumeHead !== undefined) { reversed.push(volumeHead); }
-      for (let index = buffer.length - 1; index >= 0; index--) {
-        const item = buffer[index];
-        if (item !== undefined) { reversed.push(item); }
-      }
-      volumeHead = undefined;
-      buffer = [];
-    };
-    for (let index = 0; index < chapters.length; index++) {
-      const chapter = chapters[index];
-      if (chapter === undefined) { continue; }
-      if (chapter.isVolume) {
-        flush();
-        volumeHead = chapter;
-        buffer = [];
-        continue;
-      }
-      const row = rows[chapter.index];
-      if (row !== undefined && row.isVolume) { flush(); }
-      buffer.push(chapter);
-    }
-    flush();
-    return reversed;
-  }
-
-  /** 写回派生结果并通知惰性列表整批刷新。 */
-  private setChapterView(chapters: CatalogChapter[]): void {
-    this.chapterView = chapters;
-    this.chapterDataSource.setItems(chapters);
-  }
-
-  /**
-   * 派生输入变了就重算一次目录行（搜索词 / 排序 / 折叠态 / 标题替换开关）。
-   * 这样 `build()` 里可以直接读 `chapterView`，不再每帧调 `getChapters()`。
+   * 父级 @Prop（标题替换开关 / 正倒序）变化时通知 VM 重算目录行。
+   * 搜索词与折叠态的变化已由 VM 内部闭环（dispatch → rebuild → 回推），不再走这里。
    */
   private onChapterViewInputChanged(): void {
-    this.rebuildChapterView();
-  }
-
-  /** 卷内判断：往上找最近的一个卷标题，与上游 tocLevel 的语义一致。 */
-  private isInsideAnyVolume(chapterIndex: number, rows: BookChapter[]): boolean {
-    for (let index = chapterIndex - 1; index >= 0; index--) {
-      if (rows[index]?.isVolume === true) { return true; }
-    }
-    return false;
+    const model = this.tocModel;
+    if (model === undefined) { return; }
+    model.attachConfig(this.book, this.useTitleReplacement, this.ascending);
   }
 
   private toggleVolume(chapterIndex: number): void {
-    if (this.collapsedVolumes.has(chapterIndex)) { this.collapsedVolumes.delete(chapterIndex); }
-    else { this.collapsedVolumes.add(chapterIndex); }
-    this.collapsedVolumes = new Set<number>(this.collapsedVolumes);
+    this.dispatchIndex('ToggleVolume', chapterIndex);
   }
 
   /**
@@ -1012,15 +892,11 @@ export struct CatalogPage {
       onSelect: (key: string) => {
         this.volumeMenuVisible = false;
         if (key === 'expand_volume') {
-          this.collapsedVolumes = new Set<number>();
+          this.dispatch(tocIntent('ExpandAllVolumes'));
           return;
         }
         if (key === 'coll_volume') {
-          const next = new Set<number>();
-          this.chapterView.forEach((chapter: CatalogChapter) => {
-            if (chapter.isVolume) { next.add(chapter.index); }
-          });
-          this.collapsedVolumes = next;
+          this.dispatch(tocIntent('CollapseAllVolumes'));
           return;
         }
         if (key.startsWith('jump_')) {
@@ -1146,13 +1022,9 @@ export struct CatalogPage {
         if (key === 'download_all') {
           this.onDownloadAllChapters();
         } else if (key === 'expand_volume') {
-          this.collapsedVolumes = new Set<number>();
+          this.dispatch(tocIntent('ExpandAllVolumes'));
         } else if (key === 'coll_volume') {
-          const next = new Set<number>();
-          this.chapterView.forEach((chapter: CatalogChapter) => {
-            if (chapter.isVolume) { next.add(chapter.index); }
-          });
-          this.collapsedVolumes = next;
+          this.dispatch(tocIntent('CollapseAllVolumes'));
         } else if (key === 'refresh_toc') {
           this.onRefreshToc();
         } else if (key === 'txt_toc_rules') {
@@ -1170,41 +1042,24 @@ export struct CatalogPage {
 
   /** 长按章节行进入多选，并把该行选中（对齐上游 `ReaderBookSheet.kt:678-740` 的多选入口）。 */
   private enterSelectionMode(chapterIndex: number): void {
-    this.selectionMode = true;
-    const next = new Set<number>(this.selectedChapterIndexes);
-    next.add(chapterIndex);
-    this.selectedChapterIndexes = next;
+    this.dispatchIndex('EnterSelectionMode', chapterIndex);
   }
 
   private toggleChapterSelection(chapterIndex: number): void {
-    const next = new Set<number>(this.selectedChapterIndexes);
-    if (next.has(chapterIndex)) { next.delete(chapterIndex); } else { next.add(chapterIndex); }
-    this.selectedChapterIndexes = next;
-    if (next.size === 0) { this.selectionMode = false; }
+    this.dispatchIndex('ToggleSelection', chapterIndex);
   }
 
   private clearChapterSelection(): void {
-    this.selectionMode = false;
     this.selectionMenuExpanded = false;
-    this.selectedChapterIndexes = new Set<number>();
+    this.dispatch(tocIntent('ClearSelection'));
   }
 
   private selectAllChapters(): void {
-    const next = new Set<number>();
-    this.chapterView.forEach((chapter: CatalogChapter) => {
-      if (!chapter.isVolume) { next.add(chapter.index); }
-    });
-    this.selectedChapterIndexes = next;
-    this.selectionMode = next.size > 0;
+    this.dispatch(tocIntent('SelectAll'));
   }
 
   private invertChapterSelection(): void {
-    const next = new Set<number>();
-    this.chapterView.forEach((chapter: CatalogChapter) => {
-      if (!chapter.isVolume && !this.selectedChapterIndexes.has(chapter.index)) { next.add(chapter.index); }
-    });
-    this.selectedChapterIndexes = next;
-    this.selectionMode = next.size > 0;
+    this.dispatch(tocIntent('InvertSelection'));
   }
 
   /**
@@ -1217,75 +1072,27 @@ export struct CatalogPage {
    * 与上游一致：卷标题不进选择。
    */
   private selectFollowingChapters(): void {
-    if (this.selectedChapterIndexes.size === 0) { return; }
-    let maxSelectedIndex: number = -1;
-    this.selectedChapterIndexes.forEach((index: number) => {
-      if (index > maxSelectedIndex) { maxSelectedIndex = index; }
-    });
-    // 在显示顺序里定位：该章可能已被折叠/搜索过滤掉，找不到就不做。
-    let position: number = -1;
-    for (let i = 0; i < this.chapterView.length; i++) {
-      const chapter = this.chapterView[i];
-      if (chapter !== undefined && chapter.index === maxSelectedIndex) { position = i; break; }
-    }
-    if (position < 0) { return; }
-    const next = new Set<number>();
-    this.selectedChapterIndexes.forEach((index: number) => next.add(index));
-    for (let i = position + 1; i < this.chapterView.length; i++) {
-      const chapter = this.chapterView[i];
-      if (chapter === undefined || chapter.isVolume) { continue; }
-      next.add(chapter.index);
-    }
-    this.selectedChapterIndexes = next;
-    this.selectionMode = next.size > 0;
+    this.dispatch(tocIntent('SelectFromLast'));
   }
 
   /** 选中的章节各加一条书签，对齐上游 `TocIntent.AddBookmarksForSelected`。 */
   private addBookmarksForSelection(): void {
-    const indexes: number[] = [];
-    this.selectedChapterIndexes.forEach((index: number) => indexes.push(index));
-    if (indexes.length === 0) { return; }
-    indexes.sort((a: number, b: number) => a - b);
-    this.onAddBookmarksForChapters(indexes);
-    this.clearChapterSelection();
-  }
-
-  /**
-   * 选中的章节列表，已按上游 `deleteSelectedChapters` 的口径去掉分卷行
-   * （`filterNot { it.isVolume }`，`TocViewModel.kt:906-960`）。
-   */
-  private selectedChapterIndexList(): number[] {
-    const indexes: number[] = [];
-    this.selectedChapterIndexes.forEach((index: number) => {
-      const row = this.chapterView.find((chapter: CatalogChapter) => chapter.index === index);
-      if (row === undefined || !row.isVolume) { indexes.push(index); }
-    });
-    indexes.sort((a: number, b: number) => a - b);
-    return indexes;
+    this.dispatch(tocIntent('AddBookmarksForSelected'));
   }
 
   /** 下载选中章节，对齐上游 `TocIntent.DownloadSelected`。 */
   private downloadSelectedChapters(): void {
-    const indexes = this.selectedChapterIndexList();
-    if (indexes.length === 0) { return; }
-    this.onDownloadSelectedChapters(indexes);
-    this.clearChapterSelection();
+    this.dispatch(tocIntent('DownloadSelected'));
   }
 
   /** 删除选中章节的角色分配，对齐上游 `TocIntent.DeleteAssignmentsForSelected`。 */
   private deleteAssignmentsForSelection(): void {
-    const indexes = this.selectedChapterIndexList();
-    if (indexes.length === 0) { return; }
-    this.onDeleteAssignmentsForChapters(indexes);
-    this.clearChapterSelection();
+    this.dispatch(tocIntent('DeleteAssignmentsForSelected'));
   }
 
   /** 删除选中章节的听书音频，对齐上游 `TocIntent.DeleteAudioDownloadsForSelected`。 */
   private deleteAudioDownloadsForSelection(): void {
-    const indexes = this.selectedChapterIndexList();
-    if (indexes.length === 0) { return; }
-    this.onDeleteAudioDownloadsForChapters(indexes);
-    this.clearChapterSelection();
+    this.dispatch(tocIntent('DeleteAudioDownloadsForSelected'));
   }
 
   /**
@@ -1390,7 +1197,7 @@ export struct CatalogPage {
               .backgroundColor(Color.Transparent)
               .layoutWeight(1).height(32)
               .padding({ left: 0, right: 0 })
-              .onChange((value: string) => this.query = value)
+              .onChange((value: string) => this.dispatchQuery(value))
           }
           .layoutWeight(1).height(32)
           .backgroundColor(this.themeColorSurfaceSecondary)
@@ -1401,7 +1208,7 @@ export struct CatalogPage {
               // 搜索框清空按钮：上游 `SearchScreen.kt:384` / `SearchContentScreen.kt:240` 同一形态的
               // 清空按钮取 `contentDescription = stringResource(R.string.clear)`。
               .accessibilityText(Strings.get('clear'))
-              .onClick(() => this.query = '')
+              .onClick(() => this.dispatchQuery(''))
           }
           // 上游四个工具是 `CompactToolIconBox`（32dp 方盒、radius 10、选中 secondaryContainer）。
           this.catalogToolBox('profileFindReplace', this.useTitleReplacement,
@@ -1827,7 +1634,7 @@ export struct CatalogPage {
               .enterKeyType(EnterKeyType.Search)
               .onChange((value: string) => {
                 if (this.fullscreenTab === 0) {
-                  this.query = value;
+                  this.dispatchQuery(value);
                 } else {
                   this.markQuery = value;
                 }
@@ -1837,7 +1644,7 @@ export struct CatalogPage {
                 .margin({ left: 6 })
                 .onClick(() => {
                   if (this.fullscreenTab === 0) {
-                    this.query = '';
+                    this.dispatchQuery('');
                   } else {
                     this.markQuery = '';
                   }
