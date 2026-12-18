@@ -8,16 +8,18 @@
 // - 滚到底自动续页；某一页被过滤空但还有数据时强制再抓一页（`ForceLoadNext`）。
 // - 长按弹预览（`SearchBookPreviewSheet`）。
 //
+// 阶段B 容器化（对齐 r453 SearchPage 范式）：16 字段状态与全部业务方法归
+// `ExploreShowViewModel`，本页只保留 ArkUI 组件树、主题 @StorageProp、Scroller、
+// 预览/下拉/跳页/顶栏折叠等纯 UI 态。状态源由容器的 bindStateSink 整份回推到本页
+// 同名 @State 字段（多行方法读取，规避 E-060：struct 内 getter 会被编译器静默丢弃），
+// 所有写操作经 onIntent → 容器 onIntent。
 // 与上游的差别（记入 `tmp/appearance-impl-report.md` 待办账本）：
 // 1. 上游 `SaveSearchBooksUseCase.save` 会把结果写进 searchBooks 表；本地搜索结果不落库，
 //    没有等价仓储，这一步省略。
 // 2. 上游 `LaunchedEffect` 在组合期驱动加载；本地用 `aboutToAppear` + 滚动尾行 `onAppear`。
 import { display } from '@kit.ArkUI';
-import { BookSource } from '@legado/sourceengine';
-import { BookSource as LocalBookSource } from '../model/BookSource';
+import { Context } from '@kit.AbilityKit';
 import { Book } from '../model/Book';
-import { BookSourceRepository } from '../data/repository/BookSourceRepository';
-import { LegadoSourceMapper } from '../bookSource/LegadoSourceMapper';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import {
   EXPLORE_GRID_COUNT_MAX,
@@ -29,11 +31,8 @@ import {
   ExploreLayoutSettings,
   ExploreLayoutSettingsRepository
 } from '../data/repository/ExploreLayoutSettings';
-import { ExploreCoordinator, ExploreOutcome } from '../bookSource/ExploreCoordinator';
-import { ExploreKind, ExploreKindParser } from '../bookSource/ExploreKind';
-import { supportsPageSelection } from '../bookSource/PageSelection';
+import { ExploreKind } from '../bookSource/ExploreKind';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { SearchBookRepository } from '../data/repository/SearchBookRepository';
 import { bookCoverSharedElementKey } from '../data/model/BookCoverSharedElement';
 import {
   BookShelfState,
@@ -82,19 +81,16 @@ import {
   ExploreShowKindState,
   ExploreShowLoadState,
   ExploreShowSheet,
-  ExploreShowUiState,
-  openBookInfoEffect,
-  showMessageEffect
+  ExploreShowUiState
 } from '../bookSource/ExploreShowContract';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
+import {
+  ExploreShowHost,
+  ExploreShowSnapshot,
+  ExploreShowViewModel
+} from '../viewmodel/ExploreShowViewModel';
 
-/** 一页结果条数；上游没有显式常量，靠「本页是否为空」判断到底，本地沿用发现页的 20 条口径。 */
-const PAGE_SIZE: number = 20;
-/** 自动续页上限，对齐上游 `ExploreShowViewModel.kt:97 MAX_AUTO_PAGES = 3`。 */
-const MAX_AUTO_PAGES: number = 3;
-/** 自动续页间隔，对齐上游 `ExploreShowViewModel.kt:100 AUTO_PAGE_DELAY_MS = 500L`。 */
-const AUTO_PAGE_DELAY_MS: number = 500;
 /** 空对象：预览面板未打开时的占位。 */
 const EMPTY_BOOK: SearchBookItem = {
   bookUrl: '', origin: '', originName: '', name: '', author: '', kind: '',
@@ -237,6 +233,13 @@ export struct ExploreShowPage {
    */
   @Prop @Watch('onLayoutRevisionChanged') layoutRevision: number = 0;
 
+  /** 状态容器（r453 SearchPage 范式）：状态源与全部业务方法的唯一宿主。 */
+  private model: ExploreShowViewModel | undefined = undefined;
+
+  private context(): Context | undefined {
+    return this.getUIContext().getHostContext() as Context | undefined;
+  }
+
   // ---- 四个状态源的读写口 ----
   //
   // 上游是 `_loadState.update { copy(...) }` / `_kindState.update {...}`，每次写都产
@@ -374,7 +377,6 @@ export struct ExploreShowPage {
   private autoPageCount: number = 0;
   private nextPage: number = 1;
   /** 触发冲突的那本书，`coexist`/`migrate` 要用它的 bookUrl（上游 `pendingBook`）。 */
-  private pendingShelfBook: SearchBookItem | undefined = undefined;
   /** 重入保护（上游 `initialized`）：同一对 url 已加载过就不再重抓。 */
   private initialized: boolean = false;
   /** 已初始化时记下的 url 对，用于 `initData` 判重。 */
@@ -382,45 +384,78 @@ export struct ExploreShowPage {
   private loadedExploreUrl: string = '';
 
   aboutToAppear(): void {
-    this.loadLayoutSettings();
-    const init = this.intentOf('InitData');
-    init.sourceUrl = this.sourceUrl;
-    init.exploreUrl = this.exploreUrl;
-    this.onIntent(init);
+    this.bindModel();
   }
 
-  /**
-   * 初始化（上游 `ExploreShowViewModel.initData`，:259-292）。
-   * 上游的重入保护：同一对 url 已经初始化过就直接返回，不重抓。
-   */
-  private initData(sourceUrl: string, exploreUrl: string): void {
-    if (this.initialized && this.loadedSourceUrl === sourceUrl
-      && this.loadedExploreUrl === exploreUrl) {
+  aboutToDisappear(): void {
+    if (this.model !== undefined) {
+      this.model.dispose();
+      this.model = undefined;
+    }
+  }
+
+  /** 建容器、注入宿主回调与 Scroller、绑两个 sink，再发 InitData（r453 SearchPage 范式）。 */
+  private bindModel(): void {
+    if (this.model !== undefined) {
+      this.model.attachBooks(this.shelfBooks);
+      this.model.attachFilterState(this.exploreFilterState);
       return;
     }
-    this.initialized = true;
-    this.loadedSourceUrl = sourceUrl;
-    this.loadedExploreUrl = exploreUrl;
-    this.kindUrl = exploreUrl;
-    this.patchKind(ExploreKindParser.parseForSource(sourceUrl), '');
-    this.patchPage(1, supportsPageSelection(exploreUrl));
-    this.loadMore(true, false);
-  }
+    const model = new ExploreShowViewModel();
+    const host: ExploreShowHost = {
+      addToShelf: (item: SearchBookItem): Promise<ConflictBookSummary[]> => this.onAddToShelf(item),
+      resolveShelfConflict: (existingBookUrl: string, incomingBookUrl: string, mode: string,
+        options: ChangeSourceMigrationOptions): Promise<string> =>
+        this.onResolveShelfConflict(existingBookUrl, incomingBookUrl, mode, options)
+    };
+    model.bindHost(host);
+    model.bindStateSink((snapshot: ExploreShowSnapshot): void => {
+      this.applySnapshot(snapshot);
+    });
+    model.bindEffectSink((effect: ExploreShowEffect): void => {
+      this.onEffect(effect);
+    });
+    model.bindScrollers(this.listScroller, this.gridScroller);
+    model.attachBooks(this.shelfBooks);
+    model.attachFilterState(this.exploreFilterState);
+    this.model = model;
 
-  /** 读布局偏好（上游 `loadLayoutMode` + `loadGridCount`）。 */
-  private loadLayoutSettings(): void {
-    const context = this.getUIContext().getHostContext();
     const widthVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
     const heightVp: number = this.getUIContext().px2vp(display.getDefaultDisplaySync().height);
     this.landscape = widthVp > heightVp;
-    if (context === undefined) { return; }
-    appContainer().exploreLayoutSettings.load(context).then((settings: ExploreLayoutSettings): void => {
-      this.patchDisplay(undefined, settings.layoutMode, undefined, undefined);
-      this.gridPortrait = settings.gridPortrait;
-      this.gridLandscape = settings.gridLandscape;
-    }).catch((): void => {
-      // 读失败就用默认值，界面不因此中断。
-    });
+    const context = this.context();
+    if (context !== undefined) {
+      model.loadLayoutSettings(context, this.landscape);
+    }
+    const init = this.intentOf('InitData');
+    init.sourceUrl = this.sourceUrl;
+    init.exploreUrl = this.exploreUrl;
+    this.dispatch(init);
+  }
+
+  /** 容器整份回推快照 → 本页同名 @State 字段（多行赋值，规避 E-060 getter 内联）。 */
+  private applySnapshot(snapshot: ExploreShowSnapshot): void {
+    this.loadState = snapshot.loadState;
+    this.kindState = snapshot.kindState;
+    this.displayState = snapshot.displayState;
+    this.pageState = snapshot.pageState;
+    this.gridPortrait = snapshot.gridPortrait;
+    this.gridLandscape = snapshot.gridLandscape;
+    this.landscape = snapshot.landscape;
+    this.kindUrl = snapshot.kindUrl;
+    this.books = snapshot.uiState.books;
+    this.bookshelfConflict = snapshot.bookshelfConflict;
+    this.isResolvingBookshelfConflict = snapshot.isResolvingBookshelfConflict;
+  }
+
+  /** 所有 Intent 转给容器；context 在这里注入。 */
+  private dispatch(intent: ExploreShowIntent): void {
+    const model = this.model;
+    const context = this.context();
+    if (model === undefined || context === undefined) {
+      return;
+    }
+    model.onIntent(context, intent);
   }
 
   /** 是否网格态（上游 `isGridMode = state.layoutState == 1`）。 */
@@ -459,176 +494,6 @@ export struct ExploreShowPage {
     return selected.length > 0 ? selected : fallback;
   }
 
-  /** 取书源（上游 `repository.getBookSource(sourceUrl)`），转成引擎侧的 `BookSource`。 */
-  private findSource(): BookSource | null {
-    const all: LocalBookSource[] = appContainer().bookSource.getAll();
-    for (const source of all) {
-      if (source.bookSourceUrl === this.sourceUrl) {
-        return LegadoSourceMapper.fromLocal(source);
-      }
-    }
-    return null;
-  }
-
-  /**
-   * 续页，对齐上游 `loadMore(isRefresh, forceLoad)`：
-   * 加载中、或已到底且不是刷新/强制，直接返回。
-   */
-  private loadMore(isRefresh: boolean, forceLoad: boolean): void {
-    if (this.loadingOf()) { return; }
-    if (this.isEndOf() && !isRefresh && !forceLoad) { return; }
-    const source = this.findSource();
-    if (source === null) {
-      this.patchLoad(false, undefined, undefined,
-        '找不到这本书的书源，无法继续加载');
-      return;
-    }
-    if (this.kindUrl.length === 0) {
-      // 上游 `incomingExploreUrl == null` 的路径：先列分类，让用户选。
-      this.patchDisplay(undefined, undefined, undefined, ExploreShowSheet.KindSelect);
-      this.patchLoad(false, undefined, undefined, undefined);
-      return;
-    }
-    this.generation++;
-    const generation = this.generation;
-    this.patchLoad(true, isRefresh, (isRefresh || forceLoad) ? false : undefined, '');
-    if (isRefresh) {
-      this.nextPage = 1;
-      this.autoPageCount = 0;
-      this.books = [];
-    }
-    if (forceLoad) { this.autoPageCount = 0; }
-    const requestPage = this.nextPage;
-    ExploreCoordinator.explore(source, this.kindUrl, requestPage).then((outcome: ExploreOutcome): void => {
-      if (generation !== this.generation) { return; }
-      if (outcome.error.length > 0) {
-        this.patchLoad(undefined, undefined, undefined, outcome.error);
-        this.finishLoading();
-        return;
-      }
-      // 上游 `fetchPage` 在去重之前就把整页结果落 searchBooks 表：
-      // 换源、换封面、精确搜索都靠这张表，落库失败不影响本页展示。
-      this.saveSearchBooks(outcome.books);
-      const existing: Set<string> = new Set<string>();
-      for (const entry of this.books) {
-        if (entry.book.bookUrl.length > 0) { existing.add(entry.book.bookUrl); }
-      }
-      const fresh: SearchBookItem[] = [];
-      for (const item of outcome.books) {
-        if (item.bookUrl.length > 0 && existing.has(item.bookUrl)) { continue; }
-        existing.add(item.bookUrl);
-        fresh.push(item);
-      }
-      if (fresh.length === 0) {
-        this.fetchNextAutoPageOrFinish(source, generation);
-        return;
-      }
-      this.books = this.books.concat(this.wrapBooks(fresh));
-      this.patchPage(requestPage, undefined);
-      this.nextPage = requestPage + 1;
-      this.autoPageCount = 0;
-      this.patchLoad(undefined, undefined, outcome.books.length < PAGE_SIZE, undefined);
-      this.finishLoading();
-    }).catch((error: Error): void => {
-      if (generation !== this.generation) { return; }
-      this.patchLoad(undefined, undefined, undefined, error.message);
-      this.finishLoading();
-    });
-  }
-
-  /**
-   * 本页被去重后为空：再抓一页，最多 3 页（上游 `fetchNextAutoPageOrFinish`）。
-   * 上游这里是 `delay(500)` 后递归，本地同样延迟，避免对同一源连打。
-   */
-  private fetchNextAutoPageOrFinish(source: BookSource, generation: number): void {
-    this.nextPage++;
-    this.autoPageCount++;
-    if (this.autoPageCount >= MAX_AUTO_PAGES) {
-      this.patchLoad(undefined, undefined, true, undefined);
-      this.finishLoading();
-      return;
-    }
-    setTimeout((): void => {
-      if (generation !== this.generation) { return; }
-      this.patchLoad(false, undefined, undefined, undefined);
-      this.loadMore(false, true);
-    }, AUTO_PAGE_DELAY_MS);
-  }
-
-  /**
-   * 把一页探索结果写进 searchBooks 缓存（上游 `saveSearchBooksUseCase.save(result.books)`）。
-   * 写失败只记日志：缓存缺失不影响当前页展示，也不该打断翻页。
-   */
-  private saveSearchBooks(books: SearchBookItem[]): void {
-    if (books.length === 0) { return; }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    appContainer().searchBook.save(context, books).catch((error: Error): void => {
-      console.error(`探索结果落库失败：${error.message}`);
-    });
-  }
-
-  private finishLoading(): void {
-    this.patchLoad(false, false, undefined, undefined);
-  }
-
-  /** 刷新：清空后从第 1 页重抓（上游 `Refresh`）。 */
-  private refresh(): void {
-    this.loadMore(true, false);
-  }
-
-  /** 切分类（上游 `switchKind`）：重置页码与代次，用新 url 重抓。 */
-  private switchKind(kind: ExploreKind): void {
-    this.generation++;
-    this.patchKind(undefined, kind.title);
-    this.kindUrl = kind.url;
-    this.patchPage(undefined, supportsPageSelection(kind.url));
-    this.books = [];
-    this.patchLoad(false, undefined, false, '');
-    this.nextPage = 1;
-    this.autoPageCount = 0;
-    this.loadMore(true, false);
-  }
-
-  /** 跳页（上游 `jumpToPage`）：清空后从目标页抓。 */
-  private jumpToPage(target: number): void {
-    if (!this.canJumpPageOf()) { return; }
-    this.generation++;
-    this.books = [];
-    this.patchLoad(false, undefined, false, '');
-    this.nextPage = Math.max(1, Math.round(target));
-    this.patchPage(this.nextPage, undefined);
-    this.autoPageCount = 0;
-    this.loadMore(false, true);
-  }
-
-  /**
-   * 切换布局并落盘（上游 `toggleLayout` + `ExploreShowScreen.kt:216-226` 的位置同步）。
-   * 上游用 `LaunchedEffect(isGridMode)` 把对方的 firstVisibleItemIndex 搬过来；
-   * 本地没有 LaunchedEffect，改成切之前先记下当前布局的位置，切完让新布局跳过去。
-   */
-  private toggleLayout(): void {
-    const next = this.isGridMode() ? EXPLORE_LAYOUT_MODE_LIST : EXPLORE_LAYOUT_MODE_GRID;
-    this.pendingScrollIndex = this.isGridMode() ? this.gridFirstIndex : this.listFirstIndex;
-    this.patchDisplay(undefined, next, undefined, undefined);
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    appContainer().exploreLayoutSettings.saveLayoutMode(context, next).catch((): void => {
-      // 落盘失败不影响本次切换，下次进来回到旧值。
-    });
-  }
-
-  /** 改列数并落盘（上游 `saveGridCount`：按朝向选 key）。 */
-  private saveGridCount(count: number): void {
-    const clamped = appContainer().exploreLayoutSettings.clampGridCount(count);
-    if (this.landscape) { this.gridLandscape = clamped; } else { this.gridPortrait = clamped; }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    appContainer().exploreLayoutSettings.saveGridCount(context, clamped, this.landscape).catch((): void => {
-      // 同上。
-    });
-  }
-
   /** 一本书在书架里的状态（对齐上游 `ResolveBookShelfStateUseCase`）。 */
   private shelfStateOf(item: SearchBookItem): BookShelfState {
     if (item.bookUrl.length > 0) {
@@ -658,6 +523,7 @@ export struct ExploreShowPage {
    * ArkUI 的 @State 数组不跟踪元素内部字段，必须整体换数组才会重渲染。
    */
   private onShelfBooksChanged(): void {
+    if (this.model !== undefined) { this.model.attachBooks(this.shelfBooks); }
     this.recomputeShelfStates();
   }
 
@@ -666,7 +532,7 @@ export struct ExploreShowPage {
    * 重读一次偏好即可让当前分类页立即重排，与上游共享 ViewModel 的效果一致。
    */
   private onLayoutRevisionChanged(): void {
-    this.loadLayoutSettings();
+    if (this.model !== undefined) { this.model.reloadLayoutSettings(); }
   }
 
   /** 按当前书架重算所有结果项的 shelfState。 */
@@ -816,144 +682,13 @@ export struct ExploreShowPage {
     this.onUnavailableAction(effect.message);
   }
 
-  /** 分派一条 Intent（上游 `ExploreShowViewModel.onIntent` 的 16 个 `when` 分支）。 */
+  /**
+   * 分派一条 Intent：纯转发给容器（上游 `ExploreShowViewModel.onIntent` 的 16 分支
+   * 现已全部落在容器里）。Effect 由容器的 effectSink 回推，经 `onEffect` 出页。
+   */
   private onIntent(intent: ExploreShowIntent): void {
-    const kind = intent.kind;
-    if (kind === 'InitData') {
-      this.initData(intent.sourceUrl, intent.exploreUrl);
-    } else if (kind === 'LoadMore') {
-      this.loadMore(false, false);
-    } else if (kind === 'JumpToPage') {
-      this.jumpToPage(intent.value);
-    } else if (kind === 'ForceLoadNext') {
-      this.loadMore(false, true);
-    } else if (kind === 'Refresh') {
-      this.refresh();
-    } else if (kind === 'SwitchKind') {
-      const target = intent.kind_;
-      if (target !== undefined) { this.switchKind(target); }
-    } else if (kind === 'ToggleLayout') {
-      this.toggleLayout();
-    } else if (kind === 'SaveGridCount') {
-      this.saveGridCount(intent.value);
-    } else if (kind === 'ShowSheet') {
-      this.patchDisplay(undefined, undefined, undefined, intent.sheet);
-    } else if (kind === 'DismissSheet') {
-      this.patchDisplay(undefined, undefined, undefined, ExploreShowSheet.None);
-    } else if (kind === 'OpenBook') {
-      const book = intent.book;
-      if (book !== undefined) { this.emitEffect(openBookInfoEffect(book, intent.sharedCoverKey)); }
-    } else if (kind === 'AddToShelf') {
-      const book = intent.book;
-      if (book !== undefined) { this.requestAddToShelf(book); }
-    } else if (kind === 'DismissBookshelfConflict') {
-      this.dismissBookshelfConflict();
-    } else if (kind === 'OpenBookshelfConflictBook') {
-      this.openBookshelfConflictBook();
-    } else if (kind === 'CoexistWithBookshelfConflict') {
-      this.resolveBookshelfConflict(intent.existingBookUrl, intent.options, true);
-    } else if (kind === 'MigrateBookshelfConflict') {
-      this.resolveBookshelfConflict(intent.existingBookUrl, intent.options, false);
-    }
+    this.dispatch(intent);
   }
-
-  /** 把一条搜索结果转成冲突面板的摘要（上游 `ConflictBookSummary`）。 */
-  private summaryOf(item: SearchBookItem): ConflictBookSummary {
-    const summary = new ConflictBookSummary();
-    summary.bookUrl = item.bookUrl;
-    summary.name = item.name;
-    summary.author = item.author;
-    summary.coverUrl = item.coverUrl;
-    summary.customCoverUrl = '';
-    summary.origin = item.origin;
-    summary.sourceName = item.originName;
-    summary.totalChapterNum = 0;
-    summary.latestChapterTitle = item.lastChapter;
-    return summary;
-  }
-
-  /**
-   * 加架（上游 `BookshelfConflictController.addToShelf`，:46-58）。
-   * 加成功就 toast「书籍已添加到书架」；有冲突就弹 `BookshelfConflictSheet`。
-   */
-  private requestAddToShelf(item: SearchBookItem): void {
-    this.pendingShelfBook = item;
-    this.onAddToShelf(item).then((candidates: ConflictBookSummary[]): void => {
-      if (candidates.length === 0) {
-        this.pendingShelfBook = undefined;
-        this.emitEffect(showMessageEffect(Strings.get('book_added_to_shelf')));
-        return;
-      }
-      const conflict = new BookshelfConflict();
-      conflict.incoming = this.summaryOf(item);
-      conflict.candidates = candidates;
-      this.bookshelfConflict = conflict;
-    }).catch((error: Error): void => {
-      this.pendingShelfBook = undefined;
-      this.emitEffect(showMessageEffect('加入书架失败：' + error.message));
-    });
-  }
-
-  /** 收起冲突面板并清掉 pending（上游 `BookshelfConflictController.dismiss`）。 */
-  private dismissBookshelfConflict(): void {
-    this.bookshelfConflict = undefined;
-    this.pendingShelfBook = undefined;
-  }
-
-  /**
-   * 打开冲突里的已有副本（上游 `OpenBookshelfConflictBook`）。
-   * 上游注释：**先收起 Sheet 再导航**，否则返回本页时 Sheet 会重新显示并吃掉一次返回键。
-   */
-  private openBookshelfConflictBook(): void {
-    const conflict = this.bookshelfConflict;
-    if (conflict === undefined) { return; }
-    const summary = conflict.candidates.length > 0 ? conflict.candidates[0] : conflict.incoming;
-    this.dismissBookshelfConflict();
-    const item: SearchBookItem = {
-      bookUrl: summary.bookUrl,
-      origin: summary.origin,
-      originName: summary.sourceName,
-      name: summary.name,
-      author: summary.author,
-      kind: '',
-      coverUrl: summary.displayCover(),
-      intro: '',
-      lastChapter: summary.latestChapterTitle,
-      wordCount: '',
-      updateTime: '',
-      tocUrl: summary.bookUrl
-    };
-    // 上游 `sharedCoverKey = null`，这里传空串表示不做共享动画。
-    this.emitEffect(openBookInfoEffect(item, ''));
-  }
-
-  /**
-   * 处置冲突（上游 `BookshelfConflictController.resolve`，:73-121）。
-   * 成功/失败都先收起面板再 toast，与上游一致。
-   */
-  private resolveBookshelfConflict(existingBookUrl: string, options: ChangeSourceMigrationOptions | undefined,
-    coexist: boolean): void {
-    const pending = this.pendingShelfBook;
-    if (pending === undefined || options === undefined) { return; }
-    this.isResolvingBookshelfConflict = true;
-    const mode = coexist ? 'coexist' : 'migrate';
-    this.onResolveShelfConflict(existingBookUrl, pending.bookUrl, mode, options).then((error: string): void => {
-      this.isResolvingBookshelfConflict = false;
-      this.bookshelfConflict = undefined;
-      this.pendingShelfBook = undefined;
-      if (error.length === 0) {
-        this.emitEffect(showMessageEffect(coexist ? '已加入书架（与原书共存）' : '已迁移进度'));
-      } else {
-        this.emitEffect(showMessageEffect(error));
-      }
-    }).catch((failure: Error): void => {
-      this.isResolvingBookshelfConflict = false;
-      this.bookshelfConflict = undefined;
-      this.pendingShelfBook = undefined;
-      this.emitEffect(showMessageEffect('处理书架冲突出错\n' + failure.message));
-    });
-  }
-
 
   /** 刷新指示器（与首页同一个组件，`PullRefreshIndicator`）。 */
   @Builder
@@ -1035,7 +770,7 @@ export struct ExploreShowPage {
               .fontSize(LABEL_MEDIUM)
               .fontColor(this.themeColorAccent)
               .margin({ top: SPACE_12 })
-              .onClick(() => { this.loadMore(true, false); })
+              .onClick(() => { this.dispatch(this.intentOf('Refresh')); })
           }
           .width('100%')
           .height('100%')
@@ -1075,7 +810,7 @@ export struct ExploreShowPage {
     .refreshOffset(64)
     .pullDownRatio(1)
     .maxPullDownDistance(120)
-    .onRefreshing(() => { this.refresh(); })
+    .onRefreshing(() => { this.dispatch(this.intentOf('Refresh')); })
     .onStateChange((state: RefreshStatus) => {
       const armed = state === RefreshStatus.OverDrag;
       if (armed !== this.refreshArmed) { this.refreshArmed = armed; }
@@ -1253,8 +988,8 @@ export struct ExploreShowPage {
       isEnd: this.isEndOf(),
       autoLoad: false,
       showLoadMore: true,
-      onRetry: () => { this.loadMore(false, false); },
-      onLoadMore: () => { this.loadMore(false, true); }
+      onRetry: () => { this.dispatch(this.intentOf('LoadMore')); },
+      onLoadMore: () => { this.dispatch(this.intentOf('ForceLoadNext')); }
     })
   }
 
@@ -1487,7 +1222,7 @@ export struct ExploreShowPage {
       showClose: false,
       backgroundColor: this.themeColorSurfaceTertiary,
       onDisappear: () => {
-        this.patchDisplay(undefined, undefined, undefined, ExploreShowSheet.None);
+        this.dispatch(this.intentOf('DismissSheet'));
       }
     })
   }
@@ -1510,12 +1245,14 @@ export struct ExploreShowPage {
         multiple: false,
         initialSelectedTitles: this.selectedKindTitleOf().length > 0 ? [this.selectedKindTitleOf()] : [],
         onSelected: (kinds: ExploreKind[]) => {
-          this.patchDisplay(undefined, undefined, undefined, ExploreShowSheet.None);
+          this.dispatch(this.intentOf('DismissSheet'));
           if (kinds.length === 0) { return; }
-          this.switchKind(kinds[0]);
+          const sw = this.intentOf('SwitchKind');
+          sw.kind_ = kinds[0];
+          this.dispatch(sw);
         },
         onDismissRequest: () => {
-          this.patchDisplay(undefined, undefined, undefined, ExploreShowSheet.None);
+          this.dispatch(this.intentOf('DismissSheet'));
         }
       })
     }
