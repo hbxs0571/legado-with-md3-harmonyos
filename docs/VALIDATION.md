@@ -2507,3 +2507,24 @@ f 表 F-57 从「⚠ 偏差」改判「✓」：`menu_ai_clean` / `menu_ai_rewri
 - **`data/AiToolRepository.ets` 的 22 个工具没有逐个调用验证**：只核对了参数默认值、`coerceIn` 边界与上游逐字段一致，没有拿真书跑一遍。
 
 **结论**：AI 层从零补到可用（数据 + 工具 + 协议 + 编排 + 设置页 + 对话页），F-57 两个划词分支接真，`aa test` 71/71 全通过。按本文件开头的三级口径，本批次是**第 2 级（构建通过 + 设备上跑通测试）**，不是第 3 级设备验收——AI 生成链路与界面路径都还没跑。
+
+---
+
+## 2026-12-18 r451 KI-REL8 详情页私密锁脱敏（第 3 级设备验收，已通过）
+
+**目标**：书架对私密书显示「已加密」并要密码，详情页却直接显示封面/书名/简介/最新章节且编辑入口可进（KI-REL8）。上游 `BookInfoViewModel.kt:170-174`、`BookInfoScreen.kt:355-373`/`:665-734`/`:1343-1353` 整页脱敏。修复实现见 `entry/src/main/ets/pages/BookInfoPage.ets`（+252，六个 @StorageProp + `isBookLocked`/`requestPrivateUnlock`/`submitPrivatePassword`/`LockedContent` + build 分支）。
+
+**构建**：`bash scripts/build-hap.sh` BUILD SUCCESSFUL；`git diff --check` 干净。装机 `hdc install -r entry/build/default/outputs/default/entry-default-unsigned.hap`（cwd 必须仓库根 + 相对路径）。
+
+**设备**：模拟器 127.0.0.1:5555，锁 `lead-kirel8`（已 release）。测试书用真实样本「缺正文,装配冒烟书」（无需合成数据）。
+
+**四路径实证**（模拟器 OCR + 控件树 + hilog）：
+
+1. **脱敏**：隐私页设本地密码 1234、开「启用私密功能」、书架长按把测试书标私密→书架显示「已加密」→点进详情页：封面为锁定态、书名/简介/最新章节为三条遮罩行、一条锁图标提示文案与「验证」按钮，顶栏编辑/更多与 FAB 均不画。修复前封面与文字直接可见。
+2. **正确解锁**：点「验证」弹密码框→输 1234→面板关闭、整页内容恢复（封面与三条遮罩行消失、顶栏动作回归），解锁态按 bookUrl 授权。
+3. **杀进程持久化**：偏好保持「重启 App 后需重新验证」→`aa force-stop io.legado.harmony` + `aa start` 冷启→重进该书详情页：再次整页脱敏、需重新验证，证明解锁态未跨进程泄漏。
+4. **错误密码**：脱敏态点「验证」→输错误密码→提示「密码错误」，页面保持脱敏不解锁。
+
+**数据复原**（验证完成，均已回到验证前状态）：书架长按该书→输 1234 解锁→顶栏溢出→上滑到底「取消私密标记」（直接生效无确认框）；我的→设置→隐私→「设置本地密码」→旧密码 1234、新密码留空确认（清空本地密码，依据 `AppPrivacySettingsPage.ets:358-369` 与 `PrivateConfigViewModel.ets:297-325`）；隐私页关回「启用私密功能」开关。恢复后书架显示「缺正文, 装配冒烟书」、无「已加密」标记。测试残留密码框用 `aa force-stop` + `aa start` 重启清内存态。临时截图已删，`git status` 无设备侧临时文件。
+
+**没验的**：真机（非模拟器）；生物识别解锁分支（模拟器无录入生物特征，只验了密码路径）；浅色模式按约定跳过。

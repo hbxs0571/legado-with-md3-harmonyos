@@ -50,6 +50,15 @@ import { BUILTIN_DEFAULT_COVER } from '../data/repository/CoverAlbumRepository';
 import { HighlightTagRule } from '../model/HighlightTagRule';
 import { HighlightedTag, matchHighlightTags } from '../data/model/HighlightTagMatcher';
 import { pasteboard } from '@kit.BasicServicesKit';
+// KI-REL8：详情页私密锁。复用书架那套 PrivateAccessRepository 判定与密码/生物解锁，
+// 对齐上游 BookInfoViewModel/BookInfoScreen 的 privateLocked 整页脱敏。
+import { AppAlertDialog } from '../components/AppAlertDialog';
+import { DialogTextInput } from '../components/DialogInputs';
+import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
+import {
+  PRIVATE_UNLOCK_EVERY_TIME, PrivateBiometricStatus,
+  isPrivateBook, requiresPrivateUnlock
+} from '../data/repository/PrivateAccessRepository';
 // H3-4：保存封面到相册（image 转码 + photoAccessHelper 写入）。
 import image from '@ohos.multimedia.image';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -138,6 +147,23 @@ export struct BookInfoPage {
    */
   @StorageProp('themeTopBarBlurRadius') themeTopBarBlurRadius: number = 0;
   @StorageProp('themeEnableBlur') themeEnableBlur: boolean = false;
+  // KI-REL8：私密锁。这几个 @StorageProp 与 BookshelfPage 同源，必须真正订阅——
+  // requiresPrivateUnlock 读的是普通快照，不在 build 期间读这些值，输对密码后本页不重绘。
+  @StorageProp('privateEnabled') privateEnabled: boolean = false;
+  @StorageProp('privateHasPassword') privateHasPassword: boolean = false;
+  @StorageProp('privateUnlocked') privateUnlocked: boolean = false;
+  @StorageProp('privateVerifyOnOpenBook') privateVerifyOnOpenBook: boolean = true;
+  @StorageProp('privateGrantedBookKeys') privateGrantedBookKeys: string[] = [];
+  @StorageProp('privateGrantedGroupIds') privateGrantedGroupIds: number[] = [];
+  /** 密码对话框输入与错误；pending* 记录这一次是为哪本书解锁。 */
+  @State privatePasswordInput: string = '';
+  @State privatePasswordError: string = '';
+  private pendingUnlockGroupId: number = 0;
+  private pendingUnlockBookKey: string = '';
+  private privatePasswordDialogId: number = -1;
+  private privatePasswordDialogBuilder: (() => void) | undefined = undefined;
+  /** 上游 BookInfoViewModel.kt:385-388 用 uiState.first{privateLocked} 保证每本书进页只自动弹一次验证。 */
+  private autoUnlockBookKey: string = '';
   // 批8（:369）：加入书架成功后 Index 会整体替换 selectedBook，@Watch 在这里接手
   // 上游 `BookInfoScreen.kt:1398-1414 LaunchedEffect(inBookshelf)` 的两段引导提示。
   @Prop @Watch('onBookPropChanged') book: Book = {
@@ -439,6 +465,16 @@ export struct BookInfoPage {
     // 上游 `BookInfoScreen.kt:1398-1420` 的 `LaunchedEffect(inBookshelf)`：
     // key 是「这本书是否已在架」——加入书架后由 false 变 true，整段引导按新 key 重跑；
     // 换书（在架态不变）时 key 不变，不重跑。
+    // KI-REL8：上游 BookInfoViewModel.kt:376-389 对私密书在 privateLocked 真正为 true 后
+    // 自动申请一次验证（first{privateLocked}）。key 带上 locked 态，等设置就绪再触发；
+    // autoUnlockBookKey 保证同一本书只弹一次，取消后停在脱敏页由「验证」按钮重试。
+    this.effects.declare('privateUnlock', [this.book.id, this.isBookLocked()], () => {
+      if (this.isBookLocked() && this.autoUnlockBookKey !== this.book.id) {
+        this.autoUnlockBookKey = this.book.id;
+        this.requestPrivateUnlock();
+      }
+      return undefined;
+    });
     this.effects.declare('shelfHint', [this.book.notShelf !== true], () => {
       const nowOnShelf: boolean = this.book.notShelf !== true;
       if (this.awaitingShelfAddition && nowOnShelf) {
@@ -476,6 +512,216 @@ export struct BookInfoPage {
     this.effects.dispose();
     this.cancelShelfHintSequence();
     this.cancelRelatedBooksLoad();
+    this.closePrivatePasswordDialog();
+  }
+
+  // ===== KI-REL8：详情页私密锁（对齐上游 BookInfoViewModel/BookInfoScreen 的 privateLocked）=====
+
+  /** 与书架同一把钥匙：书的实际 URL，避免用短 book.id 查不到授权集。 */
+  private bookKeyOf(book: Book): string {
+    return LocalBookRestorePlanner.bookUrlOf(book);
+  }
+
+  /** 当前所有私密分组的 id（对齐 BookshelfPage.privateGroupIds）。 */
+  private privateGroupIdsOf(): number[] {
+    return this.groups
+      .filter((group: BookGroup) => group.isPrivate === true)
+      .map((group: BookGroup) => group.groupId);
+  }
+
+  /** 这本书命中的第一个私密分组 id，没有则 0；单独授权时用它。 */
+  private privateGroupIdOf(book: Book): number {
+    const names = book.groupNames ?? [];
+    const hit = this.groups.find((group: BookGroup) =>
+      group.isPrivate === true && names.includes(group.groupName));
+    return hit === undefined ? 0 : hit.groupId;
+  }
+
+  /**
+   * 这本书现在要不要锁。判定与 BookshelfPage.isBookLocked 逐字对齐，
+   * 只是这里只判当前 book（上游 `privateLocked = verifyOnOpenBook && lockedByEntry && !isTargetGranted`）。
+   * 读 privateEnabled / privateUnlocked 两个 @StorageProp 是为了 build 有重绘依赖——
+   * 少了它们，输对密码后本页不会从脱敏态切回正常态。
+   */
+  private isBookLocked(): boolean {
+    if (this.privateEnabled !== true) { return false; }
+    if (!this.privateVerifyOnOpenBook) { return false; }
+    if (!isPrivateBook(this.book, this.privateGroupIdsOf())) { return false; }
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      const key = this.bookKeyOf(this.book);
+      const groupId = this.privateGroupIdOf(this.book);
+      const granted = this.privateGrantedBookKeys.indexOf(key) >= 0
+        || (groupId > 0 && this.privateGrantedGroupIds.indexOf(groupId) >= 0);
+      return !granted;
+    }
+    if (this.privateUnlocked) { return false; }
+    return requiresPrivateUnlock(this.bookKeyOf(this.book), this.privateGroupIdOf(this.book));
+  }
+
+  /** 能弹系统生物验证框（上游 PrivateAccess.kt:70-72 canUseBiometricShortcut）。 */
+  private canUseBiometricShortcut(): boolean {
+    return appContainer().privateAccess.isBiometricEnabled() &&
+      appContainer().privateAccess.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
+  }
+
+  /** 解锁成功统一收尾：按有效期授权并清空挂起目标（密码与生物两条路共用）。 */
+  private completeUnlock(): void {
+    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
+      appContainer().privateAccess.grant(this.pendingUnlockBookKey, this.pendingUnlockGroupId);
+    } else {
+      appContainer().privateAccess.unlock();
+    }
+    this.closePrivatePasswordDialog();
+    this.pendingUnlockGroupId = 0;
+    this.pendingUnlockBookKey = '';
+  }
+
+  /**
+   * 请求解锁，与上游 BookInfoViewModel.requestPrivateUnlock（:249-263）同一降级顺序：
+   * 已经解锁直接放行 → 没设密码引导去设置 → 能生物先弹生物（失败回落密码）→ 密码框。
+   */
+  private requestPrivateUnlock(): void {
+    if (!this.isBookLocked()) { return; }
+    if (!this.privateHasPassword) {
+      this.onUnavailableAction('请先到「我的 → 设置 → 隐私设置」设置本地密码');
+      return;
+    }
+    this.pendingUnlockGroupId = this.privateGroupIdOf(this.book);
+    this.pendingUnlockBookKey = this.bookKeyOf(this.book);
+    this.privatePasswordInput = '';
+    this.privatePasswordError = '';
+    if (this.canUseBiometricShortcut()) {
+      appContainer().privateAccess.authenticateBiometric(
+        () => { this.completeUnlock(); },
+        (_message: string) => { this.openPrivatePasswordDialog(); }
+      );
+      return;
+    }
+    this.openPrivatePasswordDialog();
+  }
+
+  /** 校验密码；成功后按有效期授权并关框（上游 submitPrivatePassword）。 */
+  private async submitPrivatePassword(): Promise<void> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) { return; }
+    const ok = await appContainer().privateAccess.verifyPassword(context, this.privatePasswordInput);
+    if (!ok) {
+      // 失败只报「密码错误」，不区分「没设过」与「不对」（与书架同口径）。
+      this.closePrivatePasswordDialog();
+      this.onUnavailableAction(Strings.get('private_unlock_password_error'));
+      return;
+    }
+    this.completeUnlock();
+  }
+
+  @Builder
+  private PrivatePasswordDialog() {
+    AppAlertDialog({
+      title: Strings.get('private_unlock_password_title'),
+      confirmText: '确认',
+      dismissText: '取消',
+      onConfirm: () => { void this.submitPrivatePassword(); },
+      onDismiss: () => { this.closePrivatePasswordDialog(); }
+    }) {
+      DialogTextInput({
+        initialText: this.privatePasswordInput,
+        placeholder: Strings.get('private_unlock_password_title'),
+        maxLines: 1,
+        isPassword: true,
+        onValueChange: (value: string) => { this.privatePasswordInput = value; }
+      })
+    }
+  }
+
+  private openPrivatePasswordDialog(): void {
+    this.privatePasswordInput = '';
+    this.privatePasswordError = '';
+    if (this.privatePasswordDialogId >= 0) { return; }
+    this.privatePasswordDialogBuilder = (): void => { this.PrivatePasswordDialog(); };
+    this.getUIContext().getPromptAction().openCustomDialog({
+      builder: this.privatePasswordDialogBuilder,
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      onWillDismiss: () => {
+        this.privatePasswordDialogId = -1;
+        this.privatePasswordInput = '';
+        this.privatePasswordError = '';
+      }
+    }).then((id: number) => {
+      this.privatePasswordDialogId = id;
+    }).catch((error: Error) => {
+      AppLog.put(`[BookInfo] 打开私密密码对话框失败: ${error.message}`);
+    });
+  }
+
+  private closePrivatePasswordDialog(): void {
+    if (this.privatePasswordDialogId >= 0) {
+      this.getUIContext().getPromptAction().closeCustomDialog(this.privatePasswordDialogId);
+      this.privatePasswordDialogId = -1;
+    }
+    this.privatePasswordInput = '';
+    this.privatePasswordError = '';
+  }
+
+  /** 上游 PrivateMaskLine（BookInfoScreen.kt:219-231）：圆角条，onSurface 12% 透明。 */
+  @Builder
+  private PrivateMaskLine(widthFraction: number, thickness: number, topMargin: number = 0) {
+    Column().width(`${(widthFraction * 100).toFixed(0)}%`).height(thickness)
+      .borderRadius(thickness / 2)
+      .backgroundColor(withAlphaHex(this.themeColorTextSecondary, 0.12))
+      .margin({ top: topMargin })
+  }
+
+  /**
+   * 上游 BookInfoLockedContent（BookInfoScreen.kt:665-734）：刻意不画背景大图；
+   * 头部只留封面遮罩 + 书名/作者/来源三条 PrivateMaskLine；正文直接给 PrivateLockedHint。
+   * 三颗顶栏动作与 FAB 在 build 里按 isBookLocked 隐藏，脱敏态连阅读入口都不给。
+   */
+  @Builder
+  private LockedContent() {
+    Column() {
+      Row() {
+        TopBarBackButton({ onSelect: () => this.onBack() })
+        Blank()
+      }.width('100%').height(56 + this.appTopInset).padding({ top: this.appTopInset })
+        .backgroundColor(this.themeColorSurfaceElevated)
+      Scroll() {
+        Column() {
+          Row() {
+            Stack({ alignContent: Alignment.Center }) {
+              BookCover({
+                book: this.book, displayWidth: 112, coverSettings: this.coverSettings,
+                applyAspectRatio: true, clampAspectHeight: true, locked: true
+              })
+            }
+            Column() {
+              this.PrivateMaskLine(0.72, 20)
+              this.PrivateMaskLine(0.42, 12, 8)
+              this.PrivateMaskLine(0.30, 9, 8)
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start).margin({ left: 16 })
+          }.width('100%').alignItems(VerticalAlign.Center)
+            .padding({ left: 16, right: 16, top: 16, bottom: 8 })
+          Column() {
+            AppGlyph({ name: 'lock', glyphSize: 40, tint: this.themeColorOnSurfaceVariant })
+            Text(Strings.get('private_locked_book_title')).fontSize(TITLE_LARGE)
+              .fontWeight(FontWeight.Bold).fontColor(this.themeColorTextPrimary)
+              .margin({ top: 16 })
+            Text(this.privateHasPassword
+              ? Strings.get('private_locked_book_desc') : Strings.get('private_content_no_password'))
+              .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextSecondary)
+              .textAlign(TextAlign.Center).margin({ top: 8 })
+            Text(this.privateHasPassword
+              ? Strings.get('private_verify_and_open') : Strings.get('set_local_password'))
+              .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
+              .padding({ left: 20, right: 20, top: 10, bottom: 10 })
+              .borderRadius(20).backgroundColor(this.themeColorPrimaryContainer)
+              .margin({ top: 24 })
+              .onClick(() => this.requestPrivateUnlock())
+          }.width('100%').padding({ left: 24, right: 24, top: 28, bottom: 28 })
+            .alignItems(HorizontalAlign.Center)
+        }.width('100%').padding({ bottom: 96 })
+      }.width('100%').layoutWeight(1).scrollBar(BarState.Off)
+    }.width('100%').height('100%').backgroundColor(this.pageBaseColor())
   }
 
   /**
@@ -2498,6 +2744,11 @@ export struct BookInfoPage {
 
   build() {
     Column() {
+      // KI-REL8：私密书未解锁时整页脱敏，连 FAB 与顶栏动作都不画
+      // （上游 BookInfoScreen.kt:352-374 Crossfade 的 locked 分支）。
+      if (this.isBookLocked()) {
+        this.LockedContent()
+      } else {
       // 内容层 + FAB 层：FAB 浮在内容右下角（上游 floatingActionButton），不占布局高度。
       Stack({ alignContent: Alignment.BottomEnd }) {
       Stack({ alignContent: Alignment.TopStart }) {
@@ -2873,6 +3124,7 @@ export struct BookInfoPage {
         })
       }
       }.width('100%').layoutWeight(1)
+      } // KI-REL8：end else（未锁定）
 
       if (this.readRecordPanelVisible) {
         Stack({ alignContent: Alignment.Center }) {

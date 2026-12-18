@@ -93,7 +93,7 @@
 
 ## 发布版五条已知问题（r323，前四条已修、第五条未修）与后续新增（KI-REL6、KI-REL7、KI-REL8、KI-REL9）
 
-0.1.0 开发预览发布时用户报了五条体验问题。发布当时代码一行未改；此后 KI-REL1 已在 r325、KI-REL2 在 r326、KI-REL3 在 r327、KI-REL4 在 r328 修复，**只剩 KI-REL5 未修**。KI-REL6、KI-REL7 不属于那五条，是后续新发现后按同一编号续排的：**KI-REL7 已在 r344 修复**，KI-REL6 仍未修。派活时按编号引用，根因已在下面各条末尾给出行号，不要重新定位。
+0.1.0 开发预览发布时用户报了五条体验问题。发布当时代码一行未改；此后 KI-REL1 已在 r325、KI-REL2 在 r326、KI-REL3 在 r327、KI-REL4 在 r328 修复，**只剩 KI-REL5 未修**。KI-REL6、KI-REL7、KI-REL8 不属于那五条，是后续新发现后按同一编号续排的：**KI-REL7 已在 r344 修复、KI-REL8 已在 r451 修复**，KI-REL6 仍未修。派活时按编号引用，根因已在下面各条末尾给出行号，不要重新定位。
 
 **KI-REL1 滚动阅读跳章闪烁** —— 换章时整章重新分页，重排期间画布空着。入口 `entry/src/main/ets/pages/ReaderPage.ets:1531 onReaderContentChanged()`（清 `localReaderPages` + `scrollOffset = 0` 后 `rebuildReaderPages()`），`:5706-5712` 注释说明照上游 `ReaderCanvasSurface.kt:254` 不用滚动兜底。补法：跨章增量追加，或重排期保留上一章尾页作过渡帧；**不要**改两套排版兜底。
 > 已盘点，见 [TXT-READER.md](parity/TXT-READER.md) B8「跨章换页与页窗口拼接」第 222 行起（11 行，222–232；根因行 222）。上游那一层共 11 个能力，本地只接住 2 个（页窗口同步换装、四页纵向堆叠绘制）。
@@ -135,6 +135,7 @@
 
 **KI-REL8 详情页不认私密锁** —— 书架对私密书显示锁定并要密码，但点进详情页后封面、书名、简介、最新章节全部直接显示，编辑入口也能进。入口 `entry/src/main/ets/pages/BookInfoPage.ets`（全文 `isBookLocked` / `requiresPrivateUnlock` 零命中）；对照 `pages/BookshelfPage.ets:852` 的 `isBookLocked`、`:868` 的 `isGroupLocked` 与 `:2699`/`:2720` 的遮罩分支。上游整页脱敏（`BookInfoViewModel.kt:170-174`、`BookInfoScreen.kt:355-373`、`:665-734`、`:1343-1353` 的 `PrivateMaskLine`）。
 > 修法：`BookInfoPage` 加 `@StorageProp` 读 `PrivateAccessRepository` 的解锁态，未解锁时把封面 / 简介 / 章节名替换成遮罩行并禁用编辑与阅读记录入口。判为**安全相关的行为不一致**（不是纯观感），所以记在这里而不是只记在验证记录里。
+> **r451 已修**：`BookInfoPage.ets` 引入 `PrivateAccessRepository` 的 `isPrivateBook`/`requiresPrivateUnlock`/`PrivateBiometricStatus`，加六个 `@StorageProp`（privateEnabled/HasPassword/Unlocked/VerifyOnOpenBook/GrantedBookKeys/GrantedGroupIds）真正订阅解锁态。`isBookLocked()`（:546-559）与书架同口径判定（每次解锁按 bookUrl 授权、否则按全局 unlocked）；`requestPrivateUnlock()`（:583-601）走「无密码引导→生物识别→密码框」降级，`submitPrivatePassword()`（:603-615）走同一个 `verifyPassword` 网关，失败只报「密码错误」。`LockedContent()`（:680-725）整页脱敏：封面 `locked: true` + 三条 `PrivateMaskLine` + 锁图标 + 提示文案 + 「验证」按钮，顶栏三动作与 FAB 全部不画（`build()` :2744 按 `isBookLocked()` 分支）。自动验证用 `effects.declare('privateUnlock', …)` + `autoUnlockBookKey` 保证每本书进页只弹一次，对齐上游 `first{privateLocked}`。设备验收见 [VALIDATION.md](VALIDATION.md)「r451 KI-REL8」节：标记私密→详情页整页脱敏→正确密码解锁恢复→杀进程重进仍锁定→错误密码报「密码错误」不解锁；验证后已取消测试书私密标记并清除本地密码、关回私密功能开关。
 
 **KI-REL9 外观页与欢迎页各留一套主题选择器（批6 已修）** —— 欢迎页第 4 页已改用 `entry/src/main/ets/components/ThemeSelectors.ets`（`ThemeModeSelector` / `ThemeColorSelector`，提交 `0d9d769`），但外观页 `entry/src/main/ets/pages/ThemeSettingsPage.ets` 仍是自己的 `ThemeModeItem`（`:939-966`）与 `ThemePaletteItem`（`:969-1013`）。同一件事两套画法，观感不同：模式档选中底前者的 `themeColorSurfaceElevated`（tonal）vs 后者的 `themeColorAccent`（filled）；圆角前者「首尾 14 / 中间 0 / 无缝」vs 后者「首尾 20 / 内角 2 / 档间 2vp」；配色卡选中勾前者有 `themeColorAccent` 底色 + 20 号 `#20212A` 勾（`:998-1002`）vs 后者无底色 + 24 号勾（`ThemeSelectors.ets:172-177`）；名字间距 8 vs 12。
 > 上游只有一个 `ThemeModeSelector`（`ThemeConfigScreen.kt:1004-1040`）与一个 `ThemeColorButton`（`:1077-1183`），欢迎页（`OnboardingScreen.kt:339-357`）与外观页（`ThemeConfigScreen.kt:223`/`:237`）调的是同一对组件，所以上游不存在这个差异。配色卡那处**无底色的勾**是上游真实形态（`:1157-1171` 那个 `Box` 没有 `background`），外观页现版是旧的。
