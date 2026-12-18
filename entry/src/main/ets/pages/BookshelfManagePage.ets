@@ -11,16 +11,10 @@ import {
   groupEditorIntentSetCover
 } from '../domain/contract/GroupEditorContract';
 import { Book } from '../model/Book';
-import { BookGroup, BookGroupDraft } from '../model/BookGroup';
-import { BookRepository } from '../data/repository/BookRepository';
-import { BookGroupRepository } from '../data/repository/BookGroupRepository';
+import { BookGroup } from '../model/BookGroup';
 import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
-import { BookExporter, ExportTarget } from '../data/repository/BookExporter';
-// 第十表 F-12：导出的后台长时任务，对齐上游 `ExportBookService` 前台 Service。
-import { ExportBookService } from '../background/ExportBookService';
 import {
   BookExportSettings,
-  BookExportSettingsStore,
   COMMON_EXPORT_CHARSETS,
   EXPORT_TYPES,
   defaultBookExportSettings,
@@ -29,30 +23,26 @@ import {
 import { AppGlyph } from '../components/AppGlyph';
 import { AppLogSheet } from '../components/AppLogSheet';
 import { ChapterDownloadQueue, DownloadState } from '../bookSource/ChapterDownloadQueue';
-import { fileIo, fileShare, picker } from '@kit.CoreFileKit';
+import { fileShare, picker } from '@kit.CoreFileKit';
 import { Context } from '@kit.AbilityKit';
 import { BODY_MEDIUM, BODY_SMALL, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
-import { BookSourceRepository } from '../data/repository/BookSourceRepository';
-import { BookSource } from '../model/BookSource';
 import { realAuthorOf } from '../data/repository/BookExportSettings';
-import { OtherSettingsRepository } from '../data/repository/OtherSettingsRepository';
 import {
   BookshelfManageUiState,
-  ManageEffect,
-  ManageEffectType,
   ManageIntent,
   ManageIntentType,
-  BatchChangeSourcePreviewItem,
   emptyManageUiState,
-  isCustomEpubExportEnabled as computeCustomEpubEnabled,
-  MANAGE_COMMON_CHARSETS,
-  MANAGE_EXPORT_TYPES,
   manageIntent
 } from '../data/model/BookshelfManageState';
 import { appContainer } from '../di/AppContainer';
 import { EffectScope } from '../lib/Effect';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+import {
+  BookshelfManageHost,
+  BookshelfManageSnapshot,
+  BookshelfManageViewModel
+} from '../viewmodel/BookshelfManageViewModel';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const MANAGE_MENU_WIDTH: number = 260;
@@ -280,21 +270,58 @@ export struct BookshelfManagePage {
    * 不在 UiState 内。
    */
   @State uiState: BookshelfManageUiState = emptyManageUiState();
-  /**
-   * A-7（上游 :128-185）：38 类 Intent 的统一入口。
-   * 所有用户动作都先变成 Intent 再落地，方便逐条对照上游的分支逻辑。
-   */
-  private pendingEffects: ManageEffect[] = [];
   /** 批11d：本页的声明式副作用作用域（对齐上游 `LaunchedEffect(groupId)` 的 key 驱动）。 */
   private effects: EffectScope = new EffectScope();
+
+  /**
+   * r459：业务逻辑权威容器。页面只持镜像 @State + 显隐态 + UI 渲染。
+   *
+   * VM 的 patch → publish 是业务字段的唯一写入口；页面经 bindStateSink 收整份快照回填镜像。
+   */
+  private viewModel: BookshelfManageViewModel = new BookshelfManageViewModel();
+
+  /** VM → 页面镜像整份回填（E-060：UI 只读镜像字段，不用 getter）。 */
+  private applySnapshot(state: BookshelfManageSnapshot): void {
+    this.uiState = state.uiState;
+    this.selectedBookKeys = new Set<string>(state.selectedBookKeys);
+    this.selectionMode = state.selectionMode;
+    this.currentGroupName = state.currentGroupName;
+    this.searchKey = state.searchKey;
+    this.isSearchMode = state.isSearchMode;
+    this.bookDownloadStates = state.bookDownloadStates;
+    this.exportMsgByKey = state.exportMsgByKey;
+    this.exportSettings = state.exportSettings;
+    this.exportFolderPath = state.exportFolderPath;
+    this.exportFolderWritable = state.exportFolderWritable;
+    this.pendingExportBooks = state.pendingExportBooks;
+    this.exportBooks = state.exportBooks;
+    this.pendingDeleteKeys = state.pendingDeleteKeys;
+    this.deleteOriginalFile = state.deleteOriginalFile;
+    this.selectedGroupNames = state.selectedGroupNames;
+    this.groupSelectBookKeys = state.groupSelectBookKeys;
+  }
 
   aboutToAppear(): void {
     // 批11e：上游 `BookshelfManageScreen.kt:184` 的 `fabMenuExpanded` 是 `rememberSaveable`。
     UiStateStore.open(this.getUIContext().getHostContext() as Context);
     this.fabMenuExpanded = UiStateStore.getBoolean(MANAGE_UI_NAMESPACE, 'fabMenuExpanded', false);
-    this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.refreshDownloadStates());
-    this.refreshDownloadStates();
-    void this.loadExportSettings();
+    this.viewModel.bindStateSink((state: BookshelfManageSnapshot): void => { this.applySnapshot(state); });
+    this.viewModel.bindHost({
+      getContext: (): Context => this.getUIContext().getHostContext() as Context,
+      onLibraryChanged: (): Promise<void> => this.onLibraryChanged(),
+      onReloadGroups: (): void => this.onReloadGroups(),
+      onUnavailableAction: (message: string): void => this.onUnavailableAction(message),
+      onDownloadAll: (books: Book[]): void => this.onDownloadAll(books),
+      onDownloadSelected: (books: Book[]): void => this.onDownloadSelected(books),
+      onClearSelectedCache: (books: Book[]): void => this.onClearSelectedCache(books),
+      onBatchChangeSource: (books: Book[]): void => this.onBatchChangeSource(books),
+      onOpenBookInfo: (book: Book): void => this.onOpenBookInfo(book),
+      onOpenChangeSource: (book: Book): void => this.onOpenChangeSource(book),
+      onChangeSourceStatus: (show: boolean): void => { this.showChangeSourceStatus = show; }
+    } as BookshelfManageHost);
+    // 队列变化在 VM 侧重算下载态快照，页面只收回填。
+    this.downloadUnsubscribe = ChapterDownloadQueue.subscribe(() => this.viewModel.refreshDownloadStates());
+    void this.viewModel.loadExportSettings();
   }
 
   /**
@@ -311,9 +338,11 @@ export struct BookshelfManagePage {
       // （`BookshelfManageScreenViewModel.kt:585-592`：
       //  `bookGroupRepository.getByID(groupId)?.groupName ?: context.getString(R.string.no_group)`）。
       // 本地按同一个口径反查：先按 groupId 找分组定义，找不到就回落「全部」。
-      this.currentGroupName = this.groupNameForId(this.initialGroupId);
-      // A-1/A-7：上游进页第一件事是 dispatch(Initialize(groupId))，把分组、书单、书源一次装满。
-      this.dispatch(manageIntent(ManageIntentType.Initialize));
+      const name = this.groupNameForId(this.initialGroupId);
+      // A-1/A-7：先设分组名，再让 VM 装载分组、书单、书源、导出配置（对齐上游 Initialize）。
+      this.viewModel.setCurrentGroupName(name);
+      this.viewModel.attach(this.books, this.groups, name,
+        appContainer().otherSettings.get().deleteBookOriginal);
       return undefined;
     });
     this.effects.sync();
@@ -343,6 +372,7 @@ export struct BookshelfManagePage {
     values.set('fabMenuExpanded', this.fabMenuExpanded);
     void UiStateStore.commit(this.getUIContext().getHostContext() as Context, MANAGE_UI_NAMESPACE, values);
     this.effects.dispose();
+    this.viewModel.dispose();
     if (this.downloadUnsubscribe !== undefined) {
       this.downloadUnsubscribe();
       this.downloadUnsubscribe = undefined;
@@ -376,237 +406,10 @@ export struct BookshelfManagePage {
    * 按 type 改 this.uiState（整体换新对象以触发刷新），再统一消费 effects。
    */
   private dispatch(intent: ManageIntent): void {
-    switch (intent.type) {
-      case ManageIntentType.Initialize:
-        this.handleInitialize();
-        break;
-      case ManageIntentType.ChangeGroup:
-        this.handleChangeGroup(intent.groupId ?? -1);
-        break;
-      case ManageIntentType.ToggleBookSelection: {
-        const url = intent.bookUrl ?? '';
-        if (url.length > 0) { this.toggleSelectionByUrl(url); }
-        break;
-      }
-      case ManageIntentType.SelectVisibleBooks:
-        this.handleSelectVisible(intent.visibleBookUrls ?? []);
-        break;
-      case ManageIntentType.InvertVisibleBooks:
-        this.handleInvertVisible(intent.visibleBookUrls ?? []);
-        break;
-      case ManageIntentType.ClearBookSelection:
-        this.clearSelection();
-        break;
-      case ManageIntentType.MoveBookOrder: {
-        const from = intent.fromIndex ?? -1;
-        const to = intent.toIndex ?? -1;
-        if (from >= 0 && to >= 0) { void this.handleMoveBookOrder(from, to); }
-        break;
-      }
-      case ManageIntentType.SetExportUseReplace:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportUseReplace = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetEnableCustomExport:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.enableCustomExport = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetExportNoChapterName:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportNoChapterName = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetExportToWebDav:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportToWebDav = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetExportPictureFile:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportPictureFile = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetParallelExportBook:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.parallelExportBook = intent.enabled === true;
-        });
-        break;
-      case ManageIntentType.SetExportType:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportType = intent.exportTypeIndex ?? 0;
-        });
-        break;
-      case ManageIntentType.SetExportCharset:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.exportCharset = (intent.charset ?? '').length > 0 ? (intent.charset ?? '') : 'UTF-8';
-        });
-        break;
-      case ManageIntentType.SetBookExportFileName:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.bookExportFileName = intent.fileName ?? '';
-        });
-        break;
-      case ManageIntentType.SetEpisodeExportFileName:
-        void this.patchExportSettings((draft: BookExportSettings) => {
-          draft.episodeExportFileName = intent.fileName ?? '';
-        });
-        break;
-      case ManageIntentType.ClearCachesForBooks: {
-        const urls = intent.bookUrls ?? [];
-        if (urls.length > 0) {
-          const books = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
-          this.onClearSelectedCache(books);
-          this.bumpCacheVersion();
-        }
-        break;
-      }
-      case ManageIntentType.DeleteBooks: {
-        const urls = intent.bookUrls ?? [];
-        if (urls.length > 0) { void this.deleteBooksByUrl(urls, intent.deleteOriginal === true); }
-        break;
-      }
-      case ManageIntentType.MoveBooksToGroup: {
-        const urls = intent.bookUrls ?? [];
-        const gid = intent.groupId ?? 0;
-        if (urls.length > 0) { void this.moveBooksToGroupByUrl(urls, gid); }
-        break;
-      }
-      case ManageIntentType.DownloadBooks: {
-        const urls = intent.bookUrls ?? [];
-        const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
-        if (targets.length > 0) { this.onDownloadSelected(targets); }
-        break;
-      }
-      case ManageIntentType.StartDownloadForVisibleBooks:
-        this.onDownloadAll(this.visibleBooks());
-        break;
-      case ManageIntentType.StopDownload:
-        ChapterDownloadQueue.stop();
-        this.refreshDownloadStates();
-        break;
-      case ManageIntentType.ToggleBookDownload: {
-        const book = intent.book;
-        if (book !== undefined) { this.toggleBookDownload(book); }
-        break;
-      }
-      case ManageIntentType.OpenBookInfoPreview: {
-        const book = intent.book;
-        if (book !== undefined) { this.onOpenBookInfo(book); }
-        break;
-      }
-      case ManageIntentType.BatchChangeBookSource: {
-        const urls = intent.bookUrls ?? [];
-        const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
-        if (targets.length > 0) {
-          // D-10：上游换源进行中会弹出「批量换源」进度框（:867-901），本地换源交给
-          // Index 的 BatchChangeSourceSheet 向导，但状态框仍按上游三态呈现。
-          this.uiState = this.nextState({ isChangingSource: true, changeSourceError: '', changeSourceProgress: '' });
-          this.showChangeSourceStatus = true;
-          this.onBatchChangeSource(targets);
-        }
-        break;
-      }
-      case ManageIntentType.DismissChangeSourceStatus:
-        this.uiState = this.nextState({ isChangingSource: false, changeSourceError: '', changeSourceProgress: '' });
-        break;
-      case ManageIntentType.DismissBatchChangePreview:
-        this.uiState = this.nextState({ batchChangePreviewItems: [] });
-        break;
-      default:
-        break;
-    }
-    this.consumeEffects();
+    // r459：38 类 Intent 的 when 分支已全部搬进 VM，页面只做唯一入口转发。
+    this.viewModel.dispatch(intent);
   }
 
-  /** A-1：上游 `Initialize(groupId)` —— 装分组、书单、书源、导出配置、删除默认值。 */
-  private handleInitialize(): void {
-    const groupSort = this.currentGroupSort();
-    const sources: BookSource[] = appContainer().bookSource.getAll();
-    this.uiState = this.nextState({
-      groupId: this.currentGroupId(),
-      groupName: this.currentGroupName.length > 0 ? this.currentGroupName : null,
-      groupList: this.groups,
-      books: this.books,
-      bookSort: groupSort,
-      bookSortOrder: 0,
-      deleteBookOriginal: this.uiState.deleteBookOriginal,
-      exportConfig: this.exportSettings,
-      bookSources: sources,
-      selectedBookUrls: this.selectedBookKeys.size > 0 ? this.selectedUrlsFromKeys() : [],
-      selectedBooks: this.selectedBooks()
-    });
-  }
-
-  /** 上游 `ChangeGroup(groupId)`：切分组。本地按分组名切换（本地 Book 无 group 位掩码）。 */
-  private handleChangeGroup(groupId: number): void {
-    if (groupId <= 0) {
-      this.currentGroupName = '';
-    } else {
-      const group = this.groups.find((item: BookGroup) => item.groupId === groupId);
-      this.currentGroupName = group !== undefined ? group.groupName : '';
-    }
-    this.uiState = this.nextState({
-      groupId: groupId,
-      groupName: this.currentGroupName.length > 0 ? this.currentGroupName : null,
-      bookSort: this.currentGroupSort()
-    });
-  }
-
-  /** 整体换新对象，ArkUI 才会认为 @State 变了。 */
-  private nextState(patch: Partial<BookshelfManageUiState>): BookshelfManageUiState {
-    return {
-      groupId: patch.groupId !== undefined ? patch.groupId : this.uiState.groupId,
-      groupName: patch.groupName !== undefined ? patch.groupName : this.uiState.groupName,
-      groupList: patch.groupList !== undefined ? patch.groupList : this.uiState.groupList,
-      books: patch.books !== undefined ? patch.books : this.uiState.books,
-      selectedBookUrls: patch.selectedBookUrls !== undefined ? patch.selectedBookUrls : this.uiState.selectedBookUrls,
-      selectedBooks: patch.selectedBooks !== undefined ? patch.selectedBooks : this.uiState.selectedBooks,
-      bookSort: patch.bookSort !== undefined ? patch.bookSort : this.uiState.bookSort,
-      bookSortOrder: patch.bookSortOrder !== undefined ? patch.bookSortOrder : this.uiState.bookSortOrder,
-      isDownloadRunning: patch.isDownloadRunning !== undefined ? patch.isDownloadRunning : this.uiState.isDownloadRunning,
-      isChangingSource: patch.isChangingSource !== undefined ? patch.isChangingSource : this.uiState.isChangingSource,
-      changeSourceProgress: patch.changeSourceProgress !== undefined ? patch.changeSourceProgress : this.uiState.changeSourceProgress,
-      changeSourceMessage: patch.changeSourceMessage !== undefined ? patch.changeSourceMessage : this.uiState.changeSourceMessage,
-      changeSourceError: patch.changeSourceError !== undefined ? patch.changeSourceError : this.uiState.changeSourceError,
-      batchChangePreviewItems: patch.batchChangePreviewItems !== undefined ? patch.batchChangePreviewItems : this.uiState.batchChangePreviewItems,
-      batchChangeOptions: patch.batchChangeOptions !== undefined ? patch.batchChangeOptions : this.uiState.batchChangeOptions,
-      cacheVersion: patch.cacheVersion !== undefined ? patch.cacheVersion : this.uiState.cacheVersion,
-      deleteBookOriginal: patch.deleteBookOriginal !== undefined ? patch.deleteBookOriginal : this.uiState.deleteBookOriginal,
-      exportConfig: patch.exportConfig !== undefined ? patch.exportConfig : this.uiState.exportConfig,
-      bookSources: patch.bookSources !== undefined ? patch.bookSources : this.uiState.bookSources
-    };
-  }
-
-  /**
-   * A-6（上游 :187-191）：3 类 Effect 的消费端。
-   * 上游走 Channel 一次性发出，Screen 在 LaunchedEffect 里消费；这里 dispatch 末尾统一消费。
-   */
-  private consumeEffects(): void {
-    const effects = this.pendingEffects;
-    this.pendingEffects = [];
-    effects.forEach((effect: ManageEffect) => {
-      if (effect.type === ManageEffectType.ShowMessage) {
-        this.onUnavailableAction(effect.message);
-      } else if (effect.type === ManageEffectType.OpenBookInfo) {
-        const book = this.books.find((item: Book) => this.bookKey(item) === effect.bookUrl);
-        if (book !== undefined) { this.onOpenBookInfo(book); }
-      }
-    });
-  }
-
-  /** 发一个 Effect，dispatch 末尾统一消费。 */
-  private emitEffect(effect: ManageEffect): void {
-    this.pendingEffects.push(effect);
-  }
-
-  /** A-8（上游 `cacheVersion: Long`）：缓存变化就 +1，驱动列表重算「已缓存 N/M 章」。 */
-  private bumpCacheVersion(): void {
-    this.uiState = this.nextState({ cacheVersion: this.uiState.cacheVersion + 1 });
-  }
-
-  /** 当前分组的排序方式（本地分组设置就带 bookSort；无分组时取 -1 默认）。 */
   private currentGroupSort(): number {
     const name = this.currentGroupName;
     if (name.length === 0) { return -1; }
@@ -614,120 +417,12 @@ export struct BookshelfManagePage {
     return group !== undefined ? group.bookSort : -1;
   }
 
-  /** 当前分组 id（本地按名字反查；无分组时 -1）。 */
-  private currentGroupId(): number {
-    const name = this.currentGroupName;
-    if (name.length === 0) { return -1; }
-    const group = this.groups.find((item: BookGroup) => item.groupName === name);
-    return group !== undefined ? group.groupId : -1;
-  }
-
-  /** 选中键 → url 列表。 */
   private selectedUrlsFromKeys(): string[] {
     return this.books
       .filter((book: Book) => this.selectedBookKeys.has(this.rowKey(book)))
       .map((book: Book) => this.bookKey(book));
   }
 
-  /** 按 url 切选中（上游 ToggleBookSelection 收 bookUrl）。 */
-  private toggleSelectionByUrl(bookUrl: string): void {
-    const book = this.books.find((item: Book) => this.bookKey(item) === bookUrl);
-    if (book !== undefined) { this.toggleBookSelection(book); }
-  }
-
-  /** 上游 SelectVisibleBooks：只选当前可见的。 */
-  private handleSelectVisible(urls: string[]): void {
-    const next = new Set<string>(this.selectedBookKeys);
-    this.books.forEach((book: Book) => {
-      if (urls.includes(this.bookKey(book))) { next.add(this.rowKey(book)); }
-    });
-    this.selectedBookKeys = next;
-    this.selectionMode = next.size > 0;
-    void this.resolveSelectedBooks();
-  }
-
-  /** 上游 InvertVisibleBooks：`(selected - visible) + (visible - selected)`（:76-79）。 */
-  private handleInvertVisible(urls: string[]): void {
-    const next = new Set<string>(this.selectedBookKeys);
-    this.books.forEach((book: Book) => {
-      if (!urls.includes(this.bookKey(book))) { return; }
-      const key = this.rowKey(book);
-      if (next.has(key)) { next.delete(key); } else { next.add(key); }
-    });
-    this.selectedBookKeys = next;
-    if (next.size === 0) { this.selectionMode = false; }
-    void this.resolveSelectedBooks();
-  }
-
-  /** A-5 / C-11：手动排序（上游 MoveBookOrder(fromIndex, toIndex)）。 */
-  private async handleMoveBookOrder(fromIndex: number, toIndex: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const visible = this.visibleBooks();
-    if (fromIndex >= visible.length || toIndex >= visible.length) { return; }
-    const ordered = visible.slice();
-    const moved = ordered.splice(fromIndex, 1)[0];
-    if (moved === undefined) { return; }
-    ordered.splice(toIndex, 0, moved);
-    try {
-      await appContainer().book.saveBookOrder(context, ordered, this.uiState.bookSortOrder > 0);
-      await this.onLibraryChanged();
-    } catch (error) {
-      this.emitEffect({
-        type: ManageEffectType.ShowMessage, bookUrl: '', message: '调整排序失败',
-        name: '', author: ''
-      });
-    }
-  }
-
-  /** 上游 DeleteBooks(bookUrls, deleteOriginal)。 */
-  private async deleteBooksByUrl(urls: string[], deleteOriginal: boolean): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
-    if (targets.length === 0) { return; }
-    try {
-      await appContainer().book.deleteBooks(context, targets, deleteOriginal);
-      await this.onLibraryChanged();
-      this.clearSelection();
-      this.emitEffect({
-        type: ManageEffectType.ShowMessage, bookUrl: '', message: `已删除 ${targets.length} 本书`,
-        name: '', author: ''
-      });
-    } catch (error) {
-      this.emitEffect({
-        type: ManageEffectType.ShowMessage, bookUrl: '', message: '删除失败，请重试',
-        name: '', author: ''
-      });
-    }
-  }
-
-  /** 上游 MoveBooksToGroup(bookUrls, groupId)。 */
-  private async moveBooksToGroupByUrl(urls: string[], groupId: number): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const group = this.groups.find((item: BookGroup) => item.groupId === groupId);
-    const groupName = group !== undefined ? group.groupName : '';
-    const targets = this.books.filter((book: Book) => urls.includes(this.bookKey(book)));
-    if (targets.length === 0) { return; }
-    try {
-      await appContainer().book.setBooksGroup(context, targets.map((book: Book) => this.bookKey(book)), groupName);
-      await this.onLibraryChanged();
-      this.clearSelection();
-      this.emitEffect({
-        type: ManageEffectType.ShowMessage, bookUrl: '',
-        message: groupName.length > 0 ? `已移入「${groupName}」` : '已移出分组',
-        name: '', author: ''
-      });
-    } catch (error) {
-      this.emitEffect({
-        type: ManageEffectType.ShowMessage, bookUrl: '', message: '修改分组失败',
-        name: '', author: ''
-      });
-    }
-  }
-
-  /** 当前可见（过滤后）的书。 */
   private visibleBooks(): Book[] {
     return this.filteredBooks();
   }
@@ -746,12 +441,7 @@ export struct BookshelfManagePage {
    * 复用 `handleMoveBookOrder`（移除 + 插入），避免两套排序逻辑。
    */
   private dropReorder(fromIndex: number, insertIndex: number): void {
-    const total = this.filteredBooks().length;
-    if (fromIndex < 0 || fromIndex >= total || insertIndex < 0 || insertIndex > total) { return; }
-    if (insertIndex === fromIndex || insertIndex === fromIndex + 1) { return; }
-    const toIndex = insertIndex > fromIndex ? insertIndex - 1 : insertIndex;
-    if (toIndex === fromIndex) { return; }
-    void this.handleMoveBookOrder(fromIndex, toIndex);
+    this.viewModel.dropReorder(fromIndex, insertIndex);
   }
 
   // ---------------------------------------------------------------- C 区：行渲染辅助
@@ -810,32 +500,6 @@ export struct BookshelfManagePage {
     return realAuthorOf(book.author);
   }
 
-  /**
-   * 批2（:459）：把队列快照摊成「每本书一个档位」，整张 Map 换新才触发卡片刷新。
-   * 档位判定顺序照上游 CACHE_STATE 的语义：暂停 > 在跑 > 有失败 > 全成 > 空。
-   */
-  private refreshDownloadStates(): void {
-    const next = new Map<string, DownloadState>();
-    this.books.forEach((book: Book) => {
-      const key = this.bookKey(book);
-      const snapshot = ChapterDownloadQueue.snapshot(key);
-      let state: DownloadState = 'idle';
-      if (snapshot.total > 0) {
-        if (snapshot.paused) {
-          state = 'paused';
-        } else if (snapshot.running > 0) {
-          state = 'running';
-        } else if (snapshot.done + snapshot.failed >= snapshot.total) {
-          state = snapshot.failed > 0 ? 'failed' : 'done';
-        } else {
-          state = 'queued';
-        }
-      }
-      next.set(key, state);
-    });
-    this.bookDownloadStates = next;
-  }
-
   private downloadStateOf(book: Book): DownloadState {
     return this.bookDownloadStates.get(this.bookKey(book)) ?? 'idle';
   }
@@ -871,12 +535,7 @@ export struct BookshelfManagePage {
   }
 
   private toggleBookDownload(book: Book): void {
-    if (this.isDownloadBusy(book)) {
-      ChapterDownloadQueue.stop(this.bookKey(book));
-      this.refreshDownloadStates();
-      return;
-    }
-    this.onDownloadSelected([book]);
+    this.viewModel.toggleBookDownload(book);
   }
 
   /** 书目的主键路径，与 deleteBook / setBooksGroup 同口径（contentPath 优先）。 */
@@ -969,34 +628,11 @@ export struct BookshelfManagePage {
   }
 
   private toggleBookSelection(book: Book): void {
-    const key = this.rowKey(book);
-    const next = new Set<string>(this.selectedBookKeys);
-    if (next.has(key)) { next.delete(key); } else { next.add(key); }
-    this.selectedBookKeys = next;
-    if (next.size === 0) { this.selectionMode = false; }
-    void this.resolveSelectedBooks();
-  }
-
-  /** 全选只作用当前列表可见的书，不是全库（上游 SelectVisibleBooks 同义）。 */
-  private selectAllVisible(): void {
-    const next = new Set<string>(this.selectedBookKeys);
-    this.filteredBooks().forEach((book: Book) => next.add(this.rowKey(book)));
-    this.selectedBookKeys = next;
-  }
-
-  private invertVisibleSelection(): void {
-    const next = new Set<string>(this.selectedBookKeys);
-    this.filteredBooks().forEach((book: Book) => {
-      const key = this.rowKey(book);
-      if (next.has(key)) { next.delete(key); } else { next.add(key); }
-    });
-    this.selectedBookKeys = next;
-    if (next.size === 0) { this.selectionMode = false; }
+    this.viewModel.toggleBookSelection(book);
   }
 
   private clearSelection(): void {
-    this.selectedBookKeys = new Set<string>();
-    this.selectionMode = false;
+    this.viewModel.clearSelection();
     this.rowMenuKey = '';
   }
 
@@ -1031,39 +667,6 @@ export struct BookshelfManagePage {
     return this.books.filter((book: Book) => urlSet.has(this.bookKey(book)));
   }
 
-  /**
-   * H-2：按 url 查库回填 `uiState.selectedBooks`，并剔除已不存在的书。
-   * 对齐上游 `resolveSelectedBooks()`（:387-405）：先查实体，再把
-   * `selectedBookUrls` 与「查得到的 url 集合」求交，避免选中集合留下已删的书。
-   */
-  private async resolveSelectedBooks(): Promise<void> {
-    const urls = this.selectedUrlsFromKeys();
-    if (urls.length === 0) {
-      this.uiState = this.nextState({ selectedBooks: [] });
-      return;
-    }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      const books = await appContainer().book.getBooksByUrls(context, urls);
-      const existing = new Set<string>(books.map((book: Book) => this.bookKey(book)));
-      const nextKeys = new Set<string>();
-      this.selectedBookKeys.forEach((key: string) => {
-        const hit = books.find((book: Book) => this.rowKey(book) === key);
-        if (hit !== undefined) { nextKeys.add(key); }
-      });
-      this.selectedBookKeys = nextKeys;
-      this.uiState = this.nextState({
-        selectedBookUrls: Array.from(existing),
-        selectedBooks: books
-      });
-      if (nextKeys.size === 0) { this.selectionMode = false; }
-    } catch (error) {
-      console.error(`回查选中书籍失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  /** 跨分组多选时把不在当前列表的本数写出来（上游 selectionTitle 同义）。 */
   private selectionTitle(): string {
     const total = this.selectedBookKeys.size;
     const inView = this.filteredBooks().filter((book: Book) => this.isSelected(book)).length;
@@ -1086,26 +689,9 @@ export struct BookshelfManagePage {
     return parts[parts.length - 1];
   }
 
-  /**
-   * 导出设置落盘。上游每个开关都立即写 preferences（`BookExportSettingsRepository.kt:26-53`），
-   * 这里同样每次改动即存，不攒到导出时再写：用户改完设置直接退出页面也不丢。
-   */
-  private async persistExportSettings(next: BookExportSettings): Promise<void> {
-    this.exportSettings = next;
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      await BookExportSettingsStore.save(context, next);
-    } catch (error) {
-      console.error(`[BookshelfManage] 导出设置保存失败: ${error}`);
-    }
-  }
-
-  /** 改单个字段：先 clone 再改再存，避免直接改 @State 持有的对象。 */
+  /** 改单个字段：写入统一进 VM（r459），页面只保留镜像回推。 */
   private async patchExportSettings(patch: (draft: BookExportSettings) => void): Promise<void> {
-    const draft = BookExportSettingsStore.clone(this.exportSettings);
-    patch(draft);
-    await this.persistExportSettings(draft);
+    await this.viewModel.patchExportSettings(patch);
   }
 
   /**
@@ -1160,33 +746,6 @@ export struct BookshelfManagePage {
     this.closeExportInputDialog();
   }
 
-  private async loadExportSettings(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      this.exportSettings = await BookExportSettingsStore.load(context);
-      // 目录读写与可写探测都在 BookExporter，详情页与分段导出读的是同一份。
-      this.exportFolderPath = await BookExporter.loadFolder(context);
-      this.exportFolderWritable = this.exportFolderPath.length === 0
-        ? true : BookExporter.canWriteInto(this.exportFolderPath);
-    } catch (error) {
-      console.error(`[BookshelfManage] 导出设置读取失败: ${error}`);
-    }
-  }
-
-  /**
-   * 「导出文件夹」行：对齐上游 `selectExportFolder()`（`BookshelfManageScreen.kt:281-311`）的
-   * `OpenDocumentTree` —— 选一个目录并记住，之后导出直接写进去，不再弹保存框。
-   * 可写探测在 `BookExporter.canWriteInto`（与 `pages/Index.ets:6867-6884` 同法）。
-   */
-  /**
-   * D-9：上游选导出目录前先弹 `FilePickerSheet(show, title = export_folder,
-   *   onSelectSysDir = { exportDir.launch(null) })`（BookshelfManageScreen.kt:903-911），
-   * 里面只有一张「系统文件夹选择」卡片（FilePickerSheet.kt:38-44，
-   * `OptionCard(icon = FolderOpen, text = sys_folder_picker)`，卡片 100dp 高、
-   * 圆角 12dp、底色 onSheetContent、图标 32dp primary）。
-   * 本地原来点「导出文件夹」直接起 DocumentViewPicker，缺这一层选择；这里补上。
-   */
   @Builder
   private ExportFolderPickerContent() {
     Column() {
@@ -1221,17 +780,9 @@ export struct BookshelfManagePage {
       const uris = await new picker.DocumentViewPicker(context).select(options);
       const uri = uris[0];
       if (uri === undefined) {
-        // 用户没选出目录（取消，或该设备的目录选择器选不出东西）：
-        // 上游 `BookshelfManageScreen.kt:279-312` 在 `!isReadyPath` 时直接 return，什么也不做；
-        // 但本地 `BookExporter.ets:70` 本来就有「目录为空 → 每本弹一次系统保存框」的兜底路径，
-        // 把这条路彻底掐掉会让导出在这类设备上完全不可用（实测本机模拟器 FOLDER 模式
-        // 进入目录后底部「完成」按钮消失，无法选中任何目录）。所以这里退到兜底：
-        // 目录留空，那批书照常导出，只是每本弹一次保存框。
-        const waiting = this.pendingExportBooks;
-        this.pendingExportBooks = [];
-        if (waiting.length === 0) { return; }
+        // 没选出目录 → 走兜底路径（目录留空，每本弹一次系统保存框），判定与执行都在 VM。
+        await this.viewModel.exportPendingAfterCancel();
         this.showExportSheet = false;
-        await this.exportBooksInOrder(context, waiting, false);
         return;
       }
       try {
@@ -1243,30 +794,14 @@ export struct BookshelfManagePage {
         // 授权失败本次仍可用，只是重启后失效，不阻断用户。
         console.error(`[BookshelfManage] 记住导出目录授权失败: ${error}`);
       }
-      const writable = BookExporter.canWriteInto(uri);
-      this.exportFolderPath = writable ? uri : '';
-      this.exportFolderWritable = writable;
-      await BookExporter.saveFolder(context, this.exportFolderPath);
-      if (!writable) {
-        this.onUnavailableAction('这个目录应用写不进去，已忽略');
-      }
-      // 第十表 F-4：对齐上游目录选择回调（`BookshelfManageScreen.kt:279-312`）——
-      // 选完目录不是结束，而是拿着 `pendingExportBooks` 继续：
-      // 单本 + 开了自定义 EPUB 导出 → 弹自定义导出框；否则逐本导出。
-      const pending = this.pendingExportBooks;
-      this.pendingExportBooks = [];
-      if (pending.length === 0) { return; }
-      // 不可写时上面已把 exportFolderPath 清空、并提示过用户；这里不 return，
-      // 让它落到「目录为空 → 每本弹一次系统保存框」的兜底路径，导出照样能完成。
-      if (writable && pending.length === 1 && this.isCustomEpubExportEnabled()) {
-        const only = pending[0];
-        if (only !== undefined) {
-          this.openCustomExportDialog(only);
-          return;
-        }
+      // r459：目录持久化、可写探测、继续导出（含单本自定义判定）都在 VM。
+      const writable = await this.viewModel.applyExportFolder(uri);
+      const customBook = await this.viewModel.continueExportAfterFolder(writable);
+      if (customBook !== undefined) {
+        this.openCustomExportDialog(customBook);
+        return;
       }
       this.showExportSheet = false;
-      await this.exportBooksInOrder(context, pending, false);
     } catch (error) {
       this.onUnavailableAction(error instanceof Error ? `选择导出文件夹失败：${error.message}` : '选择导出文件夹失败');
     }
@@ -1282,50 +817,17 @@ export struct BookshelfManagePage {
    */
   private async startExportForBooks(books: Book[]): Promise<void> {
     if (books.length === 0) { return; }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地文件'); return; }
-    const hasFolder = this.exportFolderPath.length > 0 && this.exportFolderWritable;
-    if (!hasFolder) {
-      this.pendingExportBooks = books;
-      this.showExportFolderPicker = true;
+    // r459：三段判定在 VM。true=需弹目录；false 后若是「单本+自定义」则 VM 停住等页面弹框，
+    // 否则 VM 已导出完毕。
+    const needFolder = await this.viewModel.startExportForBooks(books);
+    if (needFolder) { this.showExportFolderPicker = true; return; }
+    if (books.length === 1 && this.viewModel.exportFolderSelected() &&
+      this.viewModel.isCustomEpubExportEnabled()) {
+      const only = books[0];
+      if (only !== undefined) { this.openCustomExportDialog(only); }
       return;
     }
-    if (books.length === 1 && this.isCustomEpubExportEnabled()) {
-      const only = books[0];
-      if (only !== undefined) {
-        this.openCustomExportDialog(only);
-        return;
-      }
-    }
     this.showExportSheet = false;
-    await this.exportBooksInOrder(context, books, false);
-  }
-
-  /**
-   * 把当前设置与导出目录打包成 `ExportTarget` 交给 `BookExporter`。
-   *
-   * 导出执行层统一放在 `data/BookExporter.ets`：上游的 `ExportBookService` 被三处调用
-   * （书架管理页导出 / 详情页导出 EPUB / 分段导出），三处读同一份设置与同一个目录。
-   * 页面只负责设置读写、目录选择与输入对话框，拼正文与落盘都在执行层。
-   */
-  private exportTarget(): ExportTarget {
-    return {
-      settings: this.exportSettings,
-      folderPath: this.exportFolderPath,
-      folderWritable: this.exportFolderWritable
-    };
-  }
-
-  /** 导出一本书（TXT 或 EPUB），落盘后按 `exportToWebDav` 上传。实现见 `BookExporter.exportOne`。 */
-  private async exportOneBook(context: Context, book: Book): Promise<string> {
-    return await BookExporter.exportOne(context, book, this.exportTarget());
-  }
-
-  /** Map 原地 set 不触发 @State 刷新，一律整体替换。 */
-  private putExportMsg(key: string, text: string): void {
-    const next = new Map<string, string>(this.exportMsgByKey);
-    next.set(key, text);
-    this.exportMsgByKey = next;
   }
 
   private exportMsgOf(book: Book): string {
@@ -1339,9 +841,8 @@ export struct BookshelfManagePage {
   }
 
   private openExportSheet(books: Book[]): void {
-    if (books.length === 0) { this.onUnavailableAction('当前没有可导出的书籍'); return; }
-    this.exportBooks = books;
-    this.exportMsgByKey = new Map<string, string>();
+    if (books.length === 0) { return; } // VM.openExportSheet 内部会提示，这里不重复弹空面板
+    this.viewModel.openExportSheet(books);
     this.showExportSettings = false;
     this.showExportSheet = true;
   }
@@ -1358,58 +859,6 @@ export struct BookshelfManagePage {
     await this.startExportForBooks(this.exportBooks);
   }
 
-  /** 上游 `isCustomEpubExportEnabled`：`enableCustomExport && exportType == 1`。 */
-  private isCustomEpubExportEnabled(): boolean {
-    return this.exportSettings.enableCustomExport && this.exportSettings.exportType === 1;
-  }
-
-  /**
-   * 逐本导出，把每本的提示写回行内文案。`scopeSpec` 非空时走分段导出。
-   *
-   * 第十表 F-12：上游把导出交给 `ExportBookService`（前台 Service，`BookshelfManageScreen.kt:1332-1343`
-   * `startService<ExportBookService> { action = start; putExtra("bookUrl" / "exportType" / "exportPath") }`），
-   * 用户切走应用也继续导。本地用 `background/ExportBookService`（内转发 `ExportBackgroundTask`
-   * 的 DATA_TRANSFER 长时任务）承载同一语义：
-   * 每本开始前刷新一次通知（既给用户看进度，也满足系统「持续更新否则取消」的要求），
-   * 全部结束才释放。申请失败时 `ExportBackgroundTask` 内部降级为前台导出，不影响落盘。
-   */
-  private async exportBooksInOrder(context: Context, books: Book[], segmented: boolean,
-    scopeSpec: string = '', chaptersPerVolume: number = 1): Promise<void> {
-    const target = this.exportTarget();
-    const total = books.length;
-    await ExportBookService.start(context);
-    try {
-      for (let i = 0; i < total; i++) {
-        const book = books[i];
-        if (book === undefined) { continue; }
-        const key = this.rowKey(book);
-        this.putExportMsg(key, `第 ${i + 1} / 共 ${total} 本，正在导出…`);
-        await ExportBookService.updateProgress(book.title, i + 1, total);
-        let message = '已导出';
-        try {
-          if (segmented) {
-            const written = await BookExporter.exportSegmented(context, book, scopeSpec, chaptersPerVolume, target);
-            message = written === 0 ? '已取消' : `已导出 ${written} 卷`;
-          } else {
-            message = await BookExporter.exportOne(context, book, target);
-          }
-        } catch (error) {
-          message = error instanceof Error ? `导出失败：${error.message}` : '导出失败';
-        }
-        this.putExportMsg(key, message);
-        ExportBookService.notifyBookExported(this.bookKey(book));
-      }
-    } finally {
-      // 无论成功、失败还是中途抛错，都要释放长时任务，否则通知条会一直挂着。
-      await ExportBookService.stop();
-    }
-  }
-
-  /**
-   * 打开自定义导出对话框（上游 `BookshelfManageScreen.kt:1248-1371` 的 AppAlertDialog）。
-   * 上游用 AppAlertDialog 内嵌两个 RadioButton + 三个 AppTextField，本地同样用
-   * openCustomDialog 承载（showAlertDialog 带不了输入框）。
-   */
   private openCustomExportDialog(book: Book): void {
     this.showExportSheet = false;
     this.segmentedExportBook = book;
@@ -1446,16 +895,6 @@ export struct BookshelfManagePage {
     }
   }
 
-  /**
-   * 上游 `verificationField`（`utils/CustomExportUtils.kt:30-32`）：整串必须匹配
-   * `\d+(-\d+)?(,\d+(-\d+)?)*`，与 `EpubExporter.parseScope` 的宽松解析不是一回事 ——
-   * 上游是「先整串校验，不通过就不导出」，本地同口径。
-   */
-  private isValidScopeSpec(text: string): boolean {
-    return new RegExp('^\\d+(-\\d+)?(,\\d+(-\\d+)?)*$').test(text);
-  }
-
-  /** 自定义导出的「分析结果」预览（上游 `"$resultAnalyzedText: ${getExportFileName("epub", 1, 模板)}"`）。 */
   private customExportPreviewName(): string {
     const book = this.segmentedExportBook;
     if (book === undefined) { return ''; }
@@ -1466,29 +905,15 @@ export struct BookshelfManagePage {
   private async confirmCustomExport(): Promise<void> {
     const book = this.segmentedExportBook;
     if (book === undefined) { this.closeCustomExportDialog(); return; }
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地文件'); return; }
-    if (this.customExportAllChapter) {
-      this.closeCustomExportDialog();
-      await this.exportBooksInOrder(context, [book], false);
-      return;
-    }
-    const scopeSpec = this.customScopeInput.trim();
-    if (!this.isValidScopeSpec(scopeSpec)) {
-      this.customScopeError = Strings.get('error_scope_input');
+    // r459：导出执行与设置写入统一进 VM；返回非空=范围校验失败，对话框保持展示。
+    const error = await this.viewModel.confirmCustomExport(book, this.customExportAllChapter,
+      this.customScopeInput, this.customVolumeSizeInput, this.customFileNameInput);
+    if (error.length > 0) {
+      this.customScopeError = error;
       return;
     }
     this.customScopeError = '';
-    const fileName = this.customFileNameInput.trim();
-    if (fileName.length > 0) {
-      await this.patchExportSettings((draft: BookExportSettings) => {
-        draft.episodeExportFileName = fileName;
-      });
-    }
-    const size = Math.floor(Number(this.customVolumeSizeInput));
     this.closeCustomExportDialog();
-    await this.exportBooksInOrder(context, [book], true, scopeSpec,
-      Number.isFinite(size) && size >= 1 ? size : 1);
   }
 
   /**
@@ -1499,9 +924,7 @@ export struct BookshelfManagePage {
    */
   private requestDelete(keys: string[]): void {
     if (keys.length === 0) { return; }
-    this.pendingDeleteKeys = keys;
-    this.deleteOriginalFile = appContainer().otherSettings.get().deleteBookOriginal;
-    this.uiState = this.nextState({ deleteBookOriginal: this.deleteOriginalFile });
+    this.viewModel.prepareDelete(keys, appContainer().otherSettings.get().deleteBookOriginal);
     this.showDeleteConfirm = true;
   }
 
@@ -1511,27 +934,8 @@ export struct BookshelfManagePage {
   }
 
   private async confirmDelete(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地书架'); return; }
-    const targets = this.books.filter((book: Book) => this.pendingDeleteKeys.includes(this.rowKey(book)));
     this.showDeleteConfirm = false;
-    if (targets.length === 0) { this.clearSelection(); return; }
-    try {
-      // 复用批5 的 deleteBooks：逐本 deleteBook（清章节表与书目）+ 可选清应用内导入副本。
-      // 它是窄 DELETE，不会把刚删的书又 upsert 回去，因此这里不需要再 saveImportedBooks。
-      await appContainer().book.deleteBooks(context, targets, this.deleteOriginalFile);
-      // H-3：用户这次的选择写回全局，下次进删除框按它给初值
-      // （上游 `BookshelfManageScreenViewModel.kt:729 LocalConfig.deleteBookOriginal = deleteOriginal`）。
-      const settings = appContainer().otherSettings.get();
-      settings.deleteBookOriginal = this.deleteOriginalFile;
-      await appContainer().otherSettings.save(context, settings);
-      await this.onLibraryChanged();
-      this.clearSelection();
-      this.onUnavailableAction(`已删除 ${targets.length} 本书`);
-    } catch (error) {
-      this.onUnavailableAction('删除失败，请重试');
-    }
-    this.pendingDeleteKeys = [];
+    await this.viewModel.confirmDelete();
   }
 
   /**
@@ -1545,31 +949,13 @@ export struct BookshelfManagePage {
    */
   private openGroupSelect(keys: string[]): void {
     if (keys.length === 0) { return; }
-    this.groupSelectBookKeys = keys;
-    const selected = this.books.filter((book: Book) => keys.includes(this.rowKey(book)));
-    let preset: string[] = [];
-    if (selected.length > 0) {
-      const first = [...(selected[0].groupNames ?? [])].sort();
-      const same = selected.every((book: Book) => {
-        const names = [...(book.groupNames ?? [])].sort();
-        return names.length === first.length && names.every((name: string, index: number) => name === first[index]);
-      });
-      preset = same ? first : [];
-    }
-    this.selectedGroupNames = preset;
+    this.viewModel.openGroupSelect(keys);
     this.showGroupSelect = true;
   }
 
   /** 多选：点一行即在该组名上取反（上游 `selectedGroupId ± group.groupId`）。 */
   private toggleGroupName(groupName: string): void {
-    const current = this.selectedGroupNames.slice(0);
-    const index = current.indexOf(groupName);
-    if (index >= 0) {
-      current.splice(index, 1);
-    } else {
-      current.push(groupName);
-    }
-    this.selectedGroupNames = current;
+    this.viewModel.toggleGroupName(groupName);
   }
 
   private isGroupNameSelected(groupName: string): boolean {
@@ -1667,13 +1053,7 @@ export struct BookshelfManagePage {
     const previous = this.groupEditing;
     const nextName: string = this.groupEditorState.groupName.trim();
     if (previous !== undefined && nextName.length > 0) {
-      if (this.currentGroupName === previous.groupName) { this.currentGroupName = nextName; }
-      const index = this.selectedGroupNames.indexOf(previous.groupName);
-      if (index >= 0) {
-        const next = this.selectedGroupNames.slice(0);
-        next[index] = nextName;
-        this.selectedGroupNames = next;
-      }
+      this.viewModel.renameGroup(previous.groupName, nextName);
     }
     this.closeGroupEditor();
     this.onReloadGroups();
@@ -1683,13 +1063,7 @@ export struct BookshelfManagePage {
   private onGroupEditorRemoved(): void {
     const removed = this.groupEditing;
     if (removed !== undefined) {
-      if (this.currentGroupName === removed.groupName) { this.currentGroupName = ''; }
-      const index = this.selectedGroupNames.indexOf(removed.groupName);
-      if (index >= 0) {
-        const next = this.selectedGroupNames.slice(0);
-        next.splice(index, 1);
-        this.selectedGroupNames = next;
-      }
+      this.viewModel.removeGroup(removed.groupName);
     }
     this.closeGroupEditor();
     this.onReloadGroups();
@@ -1702,23 +1076,8 @@ export struct BookshelfManagePage {
   }
 
   private async applyGroupSelection(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.onUnavailableAction('无法访问本地书架'); return; }
     this.showGroupSelect = false;
-    const keys = this.groupSelectBookKeys;
-    const names = this.selectedGroupNames.slice(0);
-    const targets = this.books.filter((book: Book) => keys.includes(this.rowKey(book)));
-    if (targets.length === 0) { return; }
-    try {
-      await appContainer().book.setBooksGroups(context, targets.map((book: Book) => this.bookKey(book)), names);
-      await this.onLibraryChanged();
-      this.clearSelection();
-      this.onUnavailableAction(names.length === 0
-        ? `已移动 ${targets.length} 本到未分组`
-        : `已移动 ${targets.length} 本到${names.join('、')}`);
-    } catch (error) {
-      this.onUnavailableAction('修改分组失败');
-    }
+    await this.viewModel.applyGroupSelection();
   }
 
   // ---------------------------------------------------------------- 菜单
@@ -1737,7 +1096,7 @@ export struct BookshelfManagePage {
       panelWidth: MANAGE_MENU_WIDTH,
       onSelect: (key: string) => {
         this.groupFilterVisible = false;
-        this.currentGroupName = key;
+        this.viewModel.setCurrentGroupName(key);
       }
     })
   }
@@ -1825,27 +1184,9 @@ export struct BookshelfManagePage {
 
   /** 选择态 8 项动作的统一分发（FAB 与旧「操作」菜单共用）。 */
   private handleSelectionAction(key: string): void {
-    if (key === 'select_all') {
-      this.dispatch(manageIntent(ManageIntentType.SelectVisibleBooks,
-        { visibleBookUrls: this.filteredBooks().map((book: Book) => this.bookKey(book)) }));
-    } else if (key === 'invert') {
-      this.dispatch(manageIntent(ManageIntentType.InvertVisibleBooks,
-        { visibleBookUrls: this.filteredBooks().map((book: Book) => this.bookKey(book)) }));
-    } else if (key === 'move_group') {
-      const keys: string[] = this.selectedBooks().map((book: Book) => this.rowKey(book));
-      this.openGroupSelect(keys);
-    } else if (key === 'batch_change_source') {
-      this.onBatchChangeSource(this.selectedBooks());
-    } else if (key === 'download_selected') {
-      // D-4：上游先弹「是否确认开始缓存？」二次确认（:913-930）。
+    // D-4：download_selected 需由页面弹二次确认框，其余动作 VM 已完成。
+    if (this.viewModel.handleSelectionAction(key)) {
       this.showBatchDownloadConfirm = true;
-    } else if (key === 'export_selected') {
-      this.openExportSheet(this.selectedBooks());
-    } else if (key === 'clear_cache') {
-      this.onClearSelectedCache(this.selectedBooks());
-      this.bumpCacheVersion();
-    } else if (key === 'delete') {
-      this.requestDelete(this.selectedBooks().map((book: Book) => this.rowKey(book)));
     }
   }
 
@@ -1930,8 +1271,9 @@ export struct BookshelfManagePage {
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
             .onClick(() => {
               this.rowMenuKey = '';
-              this.onClearSelectedCache([book]);
-              this.bumpCacheVersion();
+              // r459：走 VM 的 ClearCachesForBooks，缓存版本 +1 也在 VM 内完成。
+              this.dispatch(manageIntent(ManageIntentType.ClearCachesForBooks,
+                { bookUrls: [this.bookKey(book)] }));
             })
         }.width('100%').justifyContent(FlexAlign.End)
       }
@@ -1977,7 +1319,7 @@ export struct BookshelfManagePage {
       if (this.hasLocalBookIn(this.pendingDeleteKeys)) {
         Row() {
           Toggle({ type: ToggleType.Checkbox, isOn: this.deleteOriginalFile })
-            .onChange((value: boolean) => this.deleteOriginalFile = value)
+            .onChange((value: boolean) => this.viewModel.setDeleteOriginal(value))
           Text('删除源文件（应用内导入副本）').fontSize(TITLE_SMALL).fontColor('#D0D2DB').margin({ left: 8 })
         }.width('100%').margin({ top: 12 })
       }
@@ -2527,7 +1869,7 @@ export struct BookshelfManagePage {
           .fontColor(this.themeColorTextPrimary).margin({ left: 12 }).layoutWeight(1)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         AppGlyph({ name: 'search', glyphSize: 20, tint: this.themeColorTextPrimary })
-          .width(40).height(40).onClick(() => this.isSearchMode = !this.isSearchMode)
+          .width(40).height(40).onClick(() => this.viewModel.setSearchMode(!this.isSearchMode))
           .accessibilityText(Strings.get('search'))
         AppGlyph({ name: 'profileFilterAlt', glyphSize: 20, tint: this.themeColorTextPrimary })
           .width(40).height(40)
@@ -2561,9 +1903,9 @@ export struct BookshelfManagePage {
         Row() {
           TextInput({ text: this.searchKey, placeholder: '筛选书名/作者/书源/分组' })
             .layoutWeight(1).height(40).fontSize(TITLE_SMALL)
-            .onChange((value: string) => this.searchKey = value)
+            .onChange((value: string) => this.viewModel.setSearchKey(value))
           Text(Strings.get('clear')).fontSize(BODY_SMALL).fontColor(this.themeColorAccent)
-            .onClick(() => this.searchKey = '')
+            .onClick(() => this.viewModel.setSearchKey(''))
         }.width('100%').padding({ left: 16, right: 16 })
       }
       // C-11：手动排序分组下用 List 承载，才能拿到 ArkUI 的拖拽回调
