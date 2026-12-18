@@ -93,7 +93,7 @@
 
 ## 发布版五条已知问题（r323，前四条已修、第五条未修）与后续新增（KI-REL6、KI-REL7、KI-REL8、KI-REL9）
 
-0.1.0 开发预览发布时用户报了五条体验问题。发布当时代码一行未改；此后 KI-REL1 已在 r325、KI-REL2 在 r326、KI-REL3 在 r327、KI-REL4 在 r328 修复，**只剩 KI-REL5 未修**。KI-REL6、KI-REL7、KI-REL8 不属于那五条，是后续新发现后按同一编号续排的：**KI-REL7 已在 r344 修复、KI-REL8 已在 r451 修复**，KI-REL6 仍未修。派活时按编号引用，根因已在下面各条末尾给出行号，不要重新定位。
+0.1.0 开发预览发布时用户报了五条体验问题。发布当时代码一行未改；此后 KI-REL1 已在 r325、KI-REL2 在 r326、KI-REL3 在 r327、KI-REL4 在 r328 修复，**只剩 KI-REL5 未修**。KI-REL6、KI-REL7、KI-REL8 不属于那五条，是后续新发现后按同一编号续排的：**KI-REL6 已在 `37f72de`（2026-11-29）修复、KI-REL7 已在 r344 修复、KI-REL8 已在 r451 修复**。派活时按编号引用，根因已在下面各条末尾给出行号，不要重新定位。
 
 **KI-REL1 滚动阅读跳章闪烁** —— 换章时整章重新分页，重排期间画布空着。入口 `entry/src/main/ets/pages/ReaderPage.ets:1531 onReaderContentChanged()`（清 `localReaderPages` + `scrollOffset = 0` 后 `rebuildReaderPages()`），`:5706-5712` 注释说明照上游 `ReaderCanvasSurface.kt:254` 不用滚动兜底。补法：跨章增量追加，或重排期保留上一章尾页作过渡帧；**不要**改两套排版兜底。
 > 已盘点，见 [TXT-READER.md](parity/TXT-READER.md) B8「跨章换页与页窗口拼接」第 222 行起（11 行，222–232；根因行 222）。上游那一层共 11 个能力，本地只接住 2 个（页窗口同步换装、四页纵向堆叠绘制）。
@@ -124,9 +124,9 @@
 
 **KI-REL5 浅色模式适配差** —— 深色模式的适配明显好于浅色，浅色模式配色未打磨。根因：r300–r317 的深色模式改造集中在夜间配色与主题包，日间配色基本沿用改造前的旧值，`entry/src/main/resources/base/element/color.json` 里的 `theme_*` 日间色没重新对齐上游浅色方案。补法：按上游 `ThemeConfigScreen.kt` 的浅色档逐项对齐日间色，与深色同一套 token。
 
-**KI-REL6 向上换章落点落在上一章末页顶部** —— 滚动模式往回滚进入上一章时，`currentPageIndex` 会正确落到上一章末页（`scrollDriven land pageIdx=…` 日志与画面一致），但**页内偏移不精确**：`applyReaderScrollDelta` 的 PREVIOUS 分支把越界位移钳成正值（`Math.max(0, Math.min(previousExtentVp, rawOffsetVp))`），而 `rebuildReaderPages` 的落点钳位是 `Math.max(-landingExtentVp, Math.min(0, this.pendingChapterScrollVp))`，正值会被 `Math.min(0, …)` 抹成 0，于是停在上一章末页顶部而不是「接着往回滚的位置」。
-> 本轮取舍：向上跨章的**连续性**（能滚进去、画面不跳、手势不断）优先，落点精度不追求。用户观感是「回到上一章最后一页的顶部」，比之前的「跳回章首」已经接近很多，但与向下换章（能精确停在 `scrollOffset=-13.9` 这类中间位置）不对称。
-> 修法留待后续：`pendingChapterScrollVp` 需要一个能表达「向上余量是多少」的符号约定，或者让落点钳位在向上换章时允许取正区间 `[0, landingExtentVp]`，两者都要先确认不会与向下的 `Math.min(0, …)` 语义打架。代码里已在 PREVIOUS 分支写了这个取舍的注释。
+**KI-REL6 向上换章落点落在上一章末页顶部**（`37f72de` 已修）—— 滚动模式往回滚进入上一章时会停在上一章末页顶部，而不是「接着往回滚的位置」。原记法把这条归为「精度不追求、待后续修」，复查确认**真因不是精度而是坐标符号错**：换章余量 `pendingChapterScrollVp` 在 PREVIOUS 真边界分支被记成正值 `Math.min(previousExtentVp, rawOffsetVp)`，而落点钳位 `Math.max(-landingExtentVp, Math.min(0, pendingChapterScrollVp))` 把正值一律抹成 0。
+> 修法（`37f72de`，2026-11-29）：按 `ReaderScrollPolicy.apply` 的残差语义（`next - previousExtentPx`，必为负）记 `this.pendingChapterScrollVp = rawOffsetVp - previousExtentVp`（现 `entry/src/main/ets/reader/core/page/ReaderPaginationController.ets:1141`），与 NEXT 分支统一到「相对落点页顶边的负位移」坐标系；落点钳位两端都在 `[-landingExtentVp, 0]`（`:887-888`）。批 12 controller 重构把这段逻辑从 `ReaderPage.ets` 搬到 `ReaderPaginationController.ets`，符号语义保留未变。
+> 证据：`git show 37f72de` 提交说明逐条记了根因与改法；跨章连续性的上机证据见 [BUGS.md](BUGS.md) 8.4b/8.4c/8.4d 与 [VALIDATION.md](VALIDATION.md)「滚动跨章首尾相连」节（向下 `18/18 66.7%` → `1/6 66.7%`、向上反向连拍 14 帧）。**未单独真机复测落点精度数值**：[BUGS.md](BUGS.md) 8.4d 末尾已记「合成触摸注入测不出真实惯性，靠合成注入的结论都是假阴性」，故不再用合成手势补一个假阳性证据；真机落点观感需用户实机确认。
 
 **KI-REL7 页眉在“状态栏显示时隐藏”档位下永不显示** —— 阅读页把页眉模式设成“状态栏显示时隐藏”（`headerMode = 0`）且阅读时隐藏系统状态栏（`hideStatusBar = true`）时，页眉本应显示，实际整块不画。原因只在可见性判定少了一支：`entry/src/main/ets/pages/ReaderPage.ets:6536` 的 `isReaderHeaderVisible()` 写成 `return this.infoSettings.headerMode === 1;`，只认“显示”档，模式 0 没有回落到 `hideStatusBar`；同函数 `:6537` 的注释“HOS 目前保留系统状态栏”也不成立——`syncReaderSystemBars()`（`:1134`）在 `hideStatusBar` 为真时已 `setSpecificSystemBarEnabled('status', false, false)` 把状态栏关掉。页脚**不是**缺陷：`isReaderFooterVisible()`（`:6541`）的 `footerMode !== 1` 与上游一致，当前设备 `footerMode = 1`（隐藏）是设置值本身。
 > 上游口径：`legado-with-MD3/app/src/main/java/io/legado/app/feature/reader/legacy/LegacyReaderPageDecorationFactory.kt:333` 写的是 `when (headerMode) { 1 -> true; 2 -> false; else -> ReadBookConfig.hideStatusBar }`，模式 0 就是“状态栏可见时隐藏页眉、状态栏已隐藏则显示页眉”。
