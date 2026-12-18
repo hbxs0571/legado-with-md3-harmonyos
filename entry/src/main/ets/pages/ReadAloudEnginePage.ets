@@ -5,15 +5,13 @@ import { AppAlertDialog } from '../components/AppAlertDialog';
 import { UiMenuPanel, UiMenuItem } from '../components/UiMenu';
 import { HttpTts } from '../model/HttpTts';
 import { ReadAloudVoice, READ_ALOUD_VOICE_ENGINE_HTTP, READ_ALOUD_VOICE_ENGINE_SYSTEM,
-  READ_ALOUD_VOICE_ENGINE_CLOUD, READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG } from '../model/ReadAloudVoice';
+  READ_ALOUD_VOICE_ENGINE_CLOUD } from '../model/ReadAloudVoice';
 import { ReadAloudEngineSelection, EMPTY_READ_ALOUD_ENGINE_SELECTION,
   ReadAloudEngineSelectionRepository } from '../data/repository/ReadAloudEngineSelectionRepository';
 import { CloudTtsEngine, CloudTtsProviderType, CloudTtsProviderProfile, CloudTtsVoiceDescriptor,
-  CloudTtsVoiceConfig, CLOUD_TTS_PROVIDER_ORDER, cloudTtsProviderProfile, cloudTtsProviderFromStorage,
-  defaultCloudTtsVoiceConfig } from '../model/CloudTtsModels';
+  CloudTtsVoiceConfig, CLOUD_TTS_PROVIDER_ORDER, cloudTtsProviderProfile, cloudTtsProviderFromStorage
+} from '../model/CloudTtsModels';
 import { parseVoiceConfig, parseEmotionCatalog } from '../readaloud/CloudTtsAudioSynthesizer';
-import { VoicePoolStore } from '../reader/cast/VoicePoolStore';
-import { CastPoolRow } from '../reader/cast/CastPoolModels';
 import { BODY_MEDIUM, BODY_SMALL, BODY_SMALL_EMPHASIZED, LABEL_LARGE, LABEL_MEDIUM,
   LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
@@ -24,6 +22,10 @@ import { ImportHttpTtsViewModel } from '../viewmodel/ImportHttpTtsViewModel';
 import { ImportRulesPanel } from '../components/ImportRulesPanel';
 import { ImportRulesEffect, ImportRulesEffectKind, ImportRulesIntent, ImportRulesUiStateModel,
   ImportRulesIntentKind, importRulesIntentCancel } from '../domain/contract/ImportRulesContract';
+import { CloudTtsViewModel, CloudTtsSnapshot, CloudTtsHost, CtEngineRow, CtVoiceRow,
+  CtDiscoveredVoice, EngineEditorDraft, VoiceEditorDraft,
+  CT_DEFAULT_ENGINE_VOICE_ID as DEFAULT_ENGINE_VOICE_ID } from '../viewmodel/CloudTtsViewModel';
+import { CloudTtsTab, CloudTtsEffect, VoicePoolOptionUi } from '../domain/contract/CloudTtsContract';
 
 /**
  * 朗读引擎与音色页，逐段对齐上游 `ui/book/readaloud/cloudtts/CloudTtsScreen.kt`：
@@ -86,13 +88,6 @@ interface EngineOptionUi {
   remoteCatalog: boolean;
 }
 
-/** 上游 `CloudTtsViewModel.DEFAULT_ENGINE_VOICE_ID`：HTTP/系统引擎的「默认音色」哨兵。 */
-const DEFAULT_ENGINE_VOICE_ID: string = '__engine_default__';
-/** 两个页签。对齐上游 `CloudTtsContract.kt:64 enum CloudTtsTab { Voices, Engines }`：具名枚举，Voices 在前。 */
-enum CloudTtsTab {
-  Voices = 0,
-  Engines = 1
-}
 const ROW_MIN_HEIGHT: number = 56;
 const ROW_CORNER: number = 12;
 const ROW_PADDING_H: number = 12;
@@ -119,13 +114,23 @@ export struct ReadAloudEnginePage {
   @StorageProp('appTopInset') topInset: number = 0;
 
   /** HTTP TTS 源（本地既有能力，对齐上游 httpEngines 段）。 */
-  @Prop sources: HttpTts[] = [];
+  @Watch('onCloudTtsDataChanged') @Prop sources: HttpTts[] = [];
   /** 全量音色行（http / 系统 / 云三类都在里面）。 */
-  @Prop voices: ReadAloudVoice[] = [];
+  @Watch('onCloudTtsDataChanged') @Prop voices: ReadAloudVoice[] = [];
   /** 云 TTS 引擎行。 */
-  @Prop cloudEngines: CloudTtsEngine[] = [];
+  @Watch('onCloudTtsDataChanged') @Prop cloudEngines: CloudTtsEngine[] = [];
   /** 当前默认引擎选择。 */
-  @Prop engineSelection: ReadAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
+  @Watch('onCloudTtsDataChanged') @Prop engineSelection: ReadAloudEngineSelection = EMPTY_READ_ALOUD_ENGINE_SELECTION;
+
+  /** 朗读引擎业务容器（对齐上游 CloudTtsViewModel，由本页持有）。 */
+  private ct: CloudTtsViewModel = new CloudTtsViewModel();
+  /** 派生行镜像（VM 整份回推，替代原先页面内的 xxxRows() 计算）。 */
+  @State private ctEngineRows: EngineRowUi[] = [];
+  @State private ctHttpRows: EngineRowUi[] = [];
+  @State private ctSystemRows: EngineRowUi[] = [];
+  @State private ctVoiceRows: VoiceRowUi[] = [];
+  @State private ctEngineOptions: EngineOptionUi[] = [];
+  @State private ctExcludedCount: number = 0;
 
   onBack: () => void = () => {};
   /** 保存一个 HTTP TTS 源（新增或覆盖）。 */
@@ -222,7 +227,7 @@ export struct ReadAloudEnginePage {
   @State private poolPickerVisible: boolean = false;
   @State private poolPickerVoiceIds: string[] = [];
   @State private poolPickerVoiceLabel: string = '';
-  @State private poolPickerPools: CastPoolRow[] = [];
+  @State private poolPickerPools: VoicePoolOptionUi[] = [];
   @State private deleteVoiceDialogVisible: boolean = false;
   @State private deleteVoiceDialogIds: string[] = [];
   @State private deleteEngineDialogVisible: boolean = false;
@@ -272,10 +277,72 @@ export struct ReadAloudEnginePage {
     this.importVM.bindEffectSink((effect: ImportRulesEffect): void => {
       this.onImportEffect(effect);
     });
+    this.bindCloudTtsModel();
   }
 
   aboutToDisappear(): void {
     this.importVM.dispose();
+    this.ct.dispose();
+  }
+
+  /** 父级 @Prop 数据源变化 → 注入容器 → 重算派生行。 */
+  private onCloudTtsDataChanged(): void {
+    this.ct.attachData(this.sources, this.voices, this.cloudEngines, this.engineSelection);
+  }
+
+  /**
+   * 建朗读引擎业务容器并对接本页（对齐 r455 TocViewModel 范式）：
+   * 派生行 / 批量选择 / 音色发现 / 声音池候选 / 实体构造校验归容器，写盘经 host 回调委托宿主。
+   */
+  private bindCloudTtsModel(): void {
+    const host: CloudTtsHost = {
+      onSaveSource: (source: HttpTts): void => this.onSaveSource(source),
+      onDeleteSource: (id: number): void => this.onDeleteSource(id),
+      onSaveEngine: (engine: CloudTtsEngine): void => this.onSaveEngine(engine),
+      onDeleteEngine: (id: string): void => this.onDeleteEngine(id),
+      onSelectEngine: (type: string, id: string): void => this.onSelectEngine(type, id),
+      onSaveVoice: (voice: ReadAloudVoice): void => this.onSaveVoice(voice),
+      onDeleteVoice: (id: string): void => this.onDeleteVoice(id),
+      onDeleteVoices: (ids: string[]): void => this.onDeleteVoices(ids),
+      onAddVoicesToPool: (poolId: string, ids: string[]): Promise<number> => this.onAddVoicesToPool(poolId, ids),
+      onRestoreExcludedVoices: (): void => this.onRestoreExcludedVoices(),
+      onFetchVoices: (type: string, id: string): Promise<CloudTtsVoiceDescriptor[]> => this.onFetchVoices(type, id),
+      onTestEngine: (engine: CloudTtsEngine): void => this.onTestEngine(engine),
+      onPreviewVoice: (voice: ReadAloudVoice, text: string): void => this.onPreviewVoice(voice, text),
+      onOpenSourceLogin: (id: string): void => this.onOpenSourceLogin(id),
+      onMessage: (msg: string): void => this.onMessage(msg)
+    };
+    this.ct.bindHost(host);
+    this.ct.bindEffectSink((effect: CloudTtsEffect): void => {
+      if (effect.kind === 'ShowToast') { this.onMessage(effect.message); }
+    });
+    this.ct.bindStateSink((state: CloudTtsSnapshot): void => {
+      this.applyCloudTtsSnapshot(state);
+    });
+    this.ct.attachData(this.sources, this.voices, this.cloudEngines, this.engineSelection);
+  }
+
+  /** 容器整份回推 → 本页镜像 @State（对齐 ExploreShowPage.applySnapshot）。 */
+  private applyCloudTtsSnapshot(state: CloudTtsSnapshot): void {
+    this.ctEngineRows = state.engineRows as EngineRowUi[];
+    this.ctHttpRows = state.httpRows as EngineRowUi[];
+    this.ctSystemRows = state.systemRows as EngineRowUi[];
+    this.ctVoiceRows = state.voiceRows as VoiceRowUi[];
+    this.ctEngineOptions = state.engineOptions as EngineOptionUi[];
+    this.ctExcludedCount = state.excludedVoiceCount;
+    this.selectedTab = state.selectedTab;
+    this.voiceBatchMode = state.voiceBatchMode;
+    this.selectedVoiceIds = state.selectedVoiceIds.slice();
+    this.discoveredVoices = state.discoveredVoices as DiscoveredVoiceUi[];
+    this.discovering = state.discovering;
+    if (state.poolPicker !== undefined) {
+      this.poolPickerVoiceIds = state.poolPicker.voiceIds.slice();
+      this.poolPickerVoiceLabel = state.poolPicker.voiceLabel;
+      this.poolPickerPools = state.poolPicker.pools as VoicePoolOptionUi[];
+      this.poolPickerVisible = true;
+    } else {
+      this.poolPickerVisible = false;
+    }
   }
 
   /** 上游 `CloudTtsIntent.ImportHttpTtsFile` / `ImportHttpTtsSource` 的统一入口。 */
@@ -337,151 +404,6 @@ export struct ReadAloudEnginePage {
       return '系统 TTS';
     }
     return engineId;
-  }
-
-  /** 上游 `isRemovable`：用户自建或源目录同步来的音色才可删。 */
-  private isRemovable(voice: ReadAloudVoice): boolean {
-    return voice.managedBy === 'user' || voice.managedBy === READ_ALOUD_VOICE_MANAGED_BY_HTTP_SOURCE_CATALOG;
-  }
-
-  /** 上游音色行 description：引擎名 + 自动同步后缀 + 不可用后缀。 */
-  private voiceSummary(voice: ReadAloudVoice): string {
-    let summary = this.engineName(voice.engineType, voice.engineId);
-    if (voice.managedBy !== 'user') {
-      summary = `${summary} · 自动同步`;
-    }
-    if (!voice.available) {
-      summary = `${summary} · 当前不可用`;
-    }
-    if (voice.excluded) {
-      summary = `${summary} · 已排除`;
-    }
-    return summary;
-  }
-
-  /** 音色行（三类引擎全列，对齐上游 voices 列表）。 */
-  private voiceRows(): VoiceRowUi[] {
-    const rows: VoiceRowUi[] = [];
-    this.voices.forEach((voice: ReadAloudVoice): void => {
-      const title = voice.displayName.length > 0 ? voice.displayName : voice.speakerId;
-      rows.push({
-        id: voice.id,
-        title: title,
-        summary: this.voiceSummary(voice),
-        deletable: this.isRemovable(voice),
-        editable: voice.managedBy === 'user'
-      });
-    });
-    return rows;
-  }
-
-  /** 已排除音色数量（上游 `excludedVoiceCount`）。 */
-  private excludedVoiceCount(): number {
-    return this.voices.filter((voice: ReadAloudVoice): boolean => voice.excluded).length;
-  }
-
-  /** 云引擎行（对齐上游 engines 段）。 */
-  private cloudEngineRows(): EngineRowUi[] {
-    const rows: EngineRowUi[] = [];
-    this.cloudEngines.forEach((engine: CloudTtsEngine): void => {
-      const profile = cloudTtsProviderProfile(engine.provider);
-      const selected = appContainer().readAloudEngineSelection.matches(
-        this.engineSelection, READ_ALOUD_VOICE_ENGINE_CLOUD, engine.id);
-      let summary = `${profile.displayName} · ${engine.model.length > 0 ? engine.model : profile.defaultModel}`;
-      if (selected) {
-        summary = `${summary} | 当前默认 · 未开启多角色朗读时使用`;
-      }
-      rows.push({
-        key: `engine:${engine.id}`,
-        engineType: READ_ALOUD_VOICE_ENGINE_CLOUD,
-        engineId: engine.id,
-        title: engine.name,
-        summary: summary,
-        selected: selected,
-        deletable: true,
-        editable: true,
-        loginUrl: ''
-      });
-    });
-    return rows;
-  }
-
-  /** HTTP 源行（对齐上游 httpEngines 段）。 */
-  private httpEngineRows(): EngineRowUi[] {
-    const rows: EngineRowUi[] = [];
-    this.sources.forEach((source: HttpTts): void => {
-      const engineId = String(source.id);
-      const selected = appContainer().readAloudEngineSelection.matches(
-        this.engineSelection, READ_ALOUD_VOICE_ENGINE_HTTP, engineId);
-      let summary = source.url;
-      if (selected) {
-        summary = `${summary} | 当前默认 · 未开启多角色朗读时使用`;
-      }
-      rows.push({
-        key: `http:${engineId}`,
-        engineType: READ_ALOUD_VOICE_ENGINE_HTTP,
-        engineId: engineId,
-        title: source.name,
-        summary: summary,
-        selected: selected,
-        deletable: true,
-        editable: true,
-        loginUrl: source.loginUrl === undefined ? '' : source.loginUrl
-      });
-    });
-    return rows;
-  }
-
-  /** 系统引擎行：平台无枚举能力，固定一行（engineId 空＝系统默认 TTS）。 */
-  private systemEngineRows(): EngineRowUi[] {
-    const selected = appContainer().readAloudEngineSelection.matches(
-      this.engineSelection, READ_ALOUD_VOICE_ENGINE_SYSTEM, '');
-    return [{
-      key: 'system:',
-      engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM,
-      engineId: '',
-      title: '系统 TTS',
-      summary: selected ? '当前默认 · 未开启多角色朗读时使用' : '使用设备内置语音合成',
-      selected: selected,
-      deletable: false,
-      editable: false,
-      loginUrl: ''
-    }];
-  }
-
-  /** 引擎选择器数据源：云引擎 + HTTP 源 + 系统 TTS（对齐上游 `engineOptions()`）。 */
-  private engineOptions(): EngineOptionUi[] {
-    const options: EngineOptionUi[] = [];
-    this.cloudEngines.forEach((engine: CloudTtsEngine): void => {
-      const profile = cloudTtsProviderProfile(engine.provider);
-      options.push({
-        key: `picker:${READ_ALOUD_VOICE_ENGINE_CLOUD}:${engine.id}`,
-        engineType: READ_ALOUD_VOICE_ENGINE_CLOUD,
-        engineId: engine.id,
-        title: engine.name,
-        summary: profile.displayName,
-        remoteCatalog: profile.voiceCatalogType !== 'built_in'
-      });
-    });
-    this.sources.forEach((source: HttpTts): void => {
-      options.push({
-        key: `picker:${READ_ALOUD_VOICE_ENGINE_HTTP}:${source.id}`,
-        engineType: READ_ALOUD_VOICE_ENGINE_HTTP,
-        engineId: String(source.id),
-        title: source.name,
-        summary: '声音由规则服务决定',
-        remoteCatalog: false
-      });
-    });
-    options.push({
-      key: `picker:${READ_ALOUD_VOICE_ENGINE_SYSTEM}:`,
-      engineType: READ_ALOUD_VOICE_ENGINE_SYSTEM,
-      engineId: '',
-      title: '系统 TTS',
-      summary: '使用设备内置语音合成',
-      remoteCatalog: false
-    });
-    return options;
   }
 
   /** 当前选中的 provider profile。 */
@@ -558,12 +480,7 @@ export struct ReadAloudEnginePage {
     }
     .width(40).height(40).borderRadius(20)
     .accessibilityText(this.voiceBatchMode ? Strings.get('cloud_tts_exit_batch') : Strings.get('cloud_tts_batch_mode'))
-    .onClick(() => {
-      this.voiceBatchMode = !this.voiceBatchMode;
-      if (!this.voiceBatchMode) {
-        this.selectedVoiceIds = [];
-      }
-    });
+    .onClick(() => { this.ct.toggleVoiceBatchMode(); });
   }
 
   /** 引擎页动作：更多菜单（导入 / 导出 / 拷贝 URL / 清理缓存）。 */
@@ -665,25 +582,14 @@ export struct ReadAloudEnginePage {
 
   // ───────────────────────── 音色页 ─────────────────────────
 
+  /** 委托容器：批量勾选状态由容器权威维护，经 stateSink 整份回推。 */
   private toggleVoiceSelection(id: string): void {
-    const index = this.selectedVoiceIds.indexOf(id);
-    if (index >= 0) {
-      const next = this.selectedVoiceIds.filter((item: string): boolean => item !== id);
-      this.selectedVoiceIds = next;
-    } else {
-      const next = this.selectedVoiceIds.concat([id]);
-      this.selectedVoiceIds = next;
-    }
+    this.ct.toggleVoiceSelection(id);
   }
 
-  /** 上游 `toggleAllRemovableVoices`：可删项已全选则清空，否则全选。 */
+  /** 上游 `toggleAllRemovableVoices`：委托容器。 */
   private toggleAllRemovable(): void {
-    const candidates = this.voices
-      .filter((voice: ReadAloudVoice): boolean => this.isRemovable(voice))
-      .map((voice: ReadAloudVoice): string => voice.id);
-    const allSelected = candidates.length > 0 &&
-      candidates.every((id: string): boolean => this.selectedVoiceIds.indexOf(id) >= 0);
-    this.selectedVoiceIds = allSelected ? [] : candidates;
+    this.ct.toggleAllRemovable();
   }
 
   private voiceById(id: string): ReadAloudVoice | undefined {
@@ -751,21 +657,21 @@ export struct ReadAloudEnginePage {
   @Builder
   voicesPage() {
     List({ scroller: this.voiceListScroller }) {
-      if (this.voiceRows().length === 0) {
+      if (this.ctVoiceRows.length === 0) {
         ListItem() {
           Text(Strings.get('cloud_tts_no_saved_voices')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding(24);
         }
       }
-      ForEach(this.voiceRows(), (row: VoiceRowUi): void => {
+      ForEach(this.ctVoiceRows, (row: VoiceRowUi): void => {
         ListItem() {
           this.voiceRow(row)
         }
       }, (row: VoiceRowUi): string => row.id);
-      if (this.excludedVoiceCount() > 0) {
+      if (this.ctExcludedCount > 0) {
         ListItem() {
           Row() {
-            Text(`恢复已排除的音色（${this.excludedVoiceCount()}）`).fontSize(TITLE_SMALL_EMPHASIZED)
+            Text(`恢复已排除的音色（${this.ctExcludedCount}）`).fontSize(TITLE_SMALL_EMPHASIZED)
               .fontColor(this.accent).layoutWeight(1);
           }
           .width('100%').constraintSize({ minHeight: ROW_MIN_HEIGHT })
@@ -830,13 +736,13 @@ export struct ReadAloudEnginePage {
       ListItem() {
         this.sectionTitle(Strings.get('cloud_tts_cloud_engines'))
       }
-      if (this.cloudEngineRows().length === 0) {
+      if (this.ctEngineRows.length === 0) {
         ListItem() {
           Text(Strings.get('cloud_tts_no_engines')).fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding({ left: ROW_PADDING_H, right: ROW_PADDING_H, bottom: 12 });
         }
       }
-      ForEach(this.cloudEngineRows(), (row: EngineRowUi): void => {
+      ForEach(this.ctEngineRows, (row: EngineRowUi): void => {
         ListItem() {
           this.engineRow(row)
         }
@@ -844,13 +750,13 @@ export struct ReadAloudEnginePage {
       ListItem() {
         this.sectionTitle(Strings.get('cloud_tts_http_engines'))
       }
-      if (this.httpEngineRows().length === 0) {
+      if (this.ctHttpRows.length === 0) {
         ListItem() {
           Text('尚未添加 HTTP 协议 TTS 引擎').fontSize(LABEL_MEDIUM).fontColor(this.textTertiary)
             .width('100%').padding({ left: ROW_PADDING_H, right: ROW_PADDING_H, bottom: 12 });
         }
       }
-      ForEach(this.httpEngineRows(), (row: EngineRowUi): void => {
+      ForEach(this.ctHttpRows, (row: EngineRowUi): void => {
         ListItem() {
           this.engineRow(row)
         }
@@ -858,7 +764,7 @@ export struct ReadAloudEnginePage {
       ListItem() {
         this.sectionTitle('系统 TTS')
       }
-      ForEach(this.systemEngineRows(), (row: EngineRowUi): void => {
+      ForEach(this.ctSystemRows, (row: EngineRowUi): void => {
         ListItem() {
           this.engineRow(row)
         }
@@ -929,8 +835,7 @@ export struct ReadAloudEnginePage {
         this.batchMenuVisible = false;
         if (key === 'all') { this.toggleAllRemovable(); return; }
         if (key === 'cancel') {
-          this.voiceBatchMode = false;
-          this.selectedVoiceIds = [];
+          this.ct.toggleVoiceBatchMode();
           return;
         }
         if (key === 'pool') {
@@ -1049,49 +954,25 @@ export struct ReadAloudEnginePage {
     this.formCustomRegion = false;
   }
 
-  /** 上游 `buildEngine()` 的校验顺序，逐条照抄。 */
-  private buildEngine(): CloudTtsEngine | null {
-    if (this.formName.trim().length === 0) {
-      this.onMessage('请填写引擎名称');
-      return null;
-    }
-    if (this.formApiKey.trim().length === 0) {
-      this.onMessage('请填写 API Key');
-      return null;
-    }
-    if (this.formProvider === CloudTtsProviderType.AwsPolly && this.formSecretKey.trim().length === 0) {
-      this.onMessage('请填写 Secret Access Key');
-      return null;
-    }
-    const needsRegion = this.formProvider === CloudTtsProviderType.AzureSpeech ||
-      this.formProvider === CloudTtsProviderType.AwsPolly;
-    if (needsRegion && this.formRegion.trim().length === 0 && this.formBaseUrl.trim().length === 0) {
-      this.onMessage('请填写区域或自定义 Base URL');
-      return null;
-    }
-    if (this.formProvider === CloudTtsProviderType.Volcengine && this.formAppId.trim().length === 0) {
-      this.onMessage('请填写 App ID');
-      return null;
-    }
-    const now = Date.now();
-    const existing = this.cloudEngines.find((item: CloudTtsEngine): boolean =>
-      item.id === this.editingEngineId);
-    const optionsJson = this.formOptionsJson.trim().length > 0 ? this.formOptionsJson.trim() : '{}';
+  /** 从页面引擎表单组装容器草稿。 */
+  private engineDraft(): EngineEditorDraft {
     return {
-      id: this.editingEngineId.length > 0 ? this.editingEngineId : `cloud-tts-${now}`,
-      name: this.formName.trim(),
+      editingEngineId: this.editingEngineId,
+      name: this.formName,
       provider: this.formProvider,
-      baseUrl: this.formBaseUrl.trim(),
-      apiKey: this.formApiKey.trim(),
-      secretKey: this.formSecretKey.trim(),
-      region: this.formRegion.trim(),
-      appId: this.formAppId.trim(),
-      model: this.formModel.trim(),
-      optionsJson: optionsJson,
-      enabled: existing === undefined ? true : existing.enabled,
-      createdAt: existing === undefined ? now : existing.createdAt,
-      updatedAt: now
+      baseUrl: this.formBaseUrl,
+      apiKey: this.formApiKey,
+      secretKey: this.formSecretKey,
+      region: this.formRegion,
+      appId: this.formAppId,
+      model: this.formModel,
+      optionsJson: this.formOptionsJson
     };
+  }
+
+  /** 上游 `buildEngine()` 的校验与构造委托容器（逐条照抄逻辑在容器里）。 */
+  private buildEngine(): CloudTtsEngine | null {
+    return this.ct.buildEngine(this.engineDraft());
   }
 
   private saveEngine(): void {
@@ -1295,10 +1176,9 @@ export struct ReadAloudEnginePage {
     this.voiceFormat = formats.length > 0 ? formats[0] ?? 'mp3' : 'mp3';
     this.voiceSearch = '';
     this.manualVoiceVisible = false;
-    this.discoveredVoices = [];
-    this.discovering = false;
     this.voiceEditorVisible = true;
-    this.discoverVoices();
+    this.ct.clearDiscoveredVoices();
+    void this.discoverVoices();
   }
 
   private formatOptionsFor(engineId: string): string[] {
@@ -1319,7 +1199,6 @@ export struct ReadAloudEnginePage {
     this.voiceNameInput = voice.displayName;
     this.voiceSearch = '';
     this.manualVoiceVisible = false;
-    this.discovering = false;
     const config = parseVoiceConfig(voice.traitsJson);
     this.voiceLocale = config.locale;
     this.voiceStyle = config.style;
@@ -1333,161 +1212,95 @@ export struct ReadAloudEnginePage {
     this.voiceVolume = `${config.volume}`;
     this.voiceFormat = config.format.length > 0 ? config.format : 'mp3';
     const catalog = parseEmotionCatalog(voice.emotionCatalogJson);
-    this.discoveredVoices = [{
-      id: voice.speakerId,
-      label: voice.displayName,
-      locale: config.locale,
-      styles: catalog,
-      roles: [] as string[]
-    }];
+    this.ct.setDiscoveredVoiceForEdit(voice.speakerId, voice.displayName, config.locale, catalog);
     this.voiceEditorVisible = true;
   }
 
-  /** 上游 `discoverVoices()`：拉在线目录；HTTP/系统引擎退化为单条默认音色。 */
+  /** 上游 `discoverVoices()`：组装编辑草稿交容器拉取目录，并回填容器改写的字段。 */
   private async discoverVoices(): Promise<void> {
-    const engineType = this.voiceEngineType;
-    const engineId = this.voiceEngineId;
-    if (engineType === READ_ALOUD_VOICE_ENGINE_HTTP || engineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
-      this.discoveredVoices = [{
-        id: DEFAULT_ENGINE_VOICE_ID,
-        label: Strings.get('cloud_tts_default_voice'),
-        locale: '',
-        styles: [] as string[],
-        roles: [] as string[]
-      }];
-      if (this.editingVoiceId.length === 0) {
-        this.voiceIdInput = DEFAULT_ENGINE_VOICE_ID;
-        this.voiceNameInput = this.voiceEngineName;
-      }
-      return;
-    }
-    this.discovering = true;
-    try {
-      const voices = await this.onFetchVoices(engineType, engineId);
-      const mapped: DiscoveredVoiceUi[] = voices.map((voice: CloudTtsVoiceDescriptor): DiscoveredVoiceUi => {
-        const parts = [voice.displayName, voice.locale, voice.gender]
-          .filter((part: string): boolean => part.length > 0);
-        return {
-          id: voice.id,
-          label: parts.join(' · '),
-          locale: voice.locale,
-          styles: voice.styles,
-          roles: voice.roles
-        };
-      });
-      this.discoveredVoices = mapped;
-      if (mapped.length === 0) {
-        this.onMessage('该引擎没有返回音色目录');
-      }
-    } catch (error) {
-      this.onMessage(`获取音色失败：${error instanceof Error ? error.message : String(error)}`);
-      this.discoveredVoices = [];
-    } finally {
-      this.discovering = false;
-    }
-  }
-
-  /** 上游 `selectVoice(id)`：选中目录音色，重置 style/role。 */
-  private selectDiscoveredVoice(id: string): void {
-    if (this.editingVoiceId.length > 0) {
-      this.onMessage('编辑既有音色时不能更换原生音色');
-      return;
-    }
-    const voice = this.discoveredVoices.find((item: DiscoveredVoiceUi): boolean => item.id === id);
-    if (voice === undefined) {
-      return;
-    }
-    this.voiceIdInput = voice.id;
-    const head = voice.label.indexOf(' · ');
-    this.voiceNameInput = head >= 0 ? voice.label.substring(0, head) : voice.label;
-    this.voiceLocale = voice.locale;
-    this.voiceStyle = '';
-    this.voiceRole = '';
-  }
-
-  private parseNumeric(text: string): number | null {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) {
-      return null;
-    }
-    const value = Number(trimmed);
-    if (Number.isNaN(value)) {
-      return null;
-    }
-    return value;
-  }
-
-  /** 上游 `buildVoice()`：校验后构造一行音色（含 traitsJson 与情绪目录）。 */
-  private buildVoice(): ReadAloudVoice | null {
-    if (this.voiceIdInput.trim().length === 0) {
-      this.onMessage(Strings.get('cloud_tts_select_voice_first'));
-      return null;
-    }
-    const speakerId = this.voiceIdInput === DEFAULT_ENGINE_VOICE_ID ? '' : this.voiceIdInput.trim();
-    const now = Date.now();
-    const existing = this.voices.find((voice: ReadAloudVoice): boolean => voice.id === this.editingVoiceId);
-    let traitsJson = '{}';
-    if (this.voiceEngineType === READ_ALOUD_VOICE_ENGINE_CLOUD) {
-      const speed = this.parseNumeric(this.voiceSpeed);
-      const pitch = this.parseNumeric(this.voicePitch);
-      const volume = this.parseNumeric(this.voiceVolume);
-      if (speed === null || pitch === null || volume === null) {
-        this.onMessage(Strings.get('cloud_tts_numeric_voice_parameters'));
-        return null;
-      }
-      const config: CloudTtsVoiceConfig = defaultCloudTtsVoiceConfig();
-      config.locale = this.voiceLocale;
-      config.style = this.voiceStyle;
-      config.role = this.voiceRole;
-      config.instructions = this.voiceInstructions.trim();
-      config.automaticEmotion = this.voiceAutomaticEmotion;
-      config.characterPersonality = this.voiceCharacterPersonality;
-      config.thoughtPerformance = this.voiceThoughtPerformance;
-      config.speed = speed;
-      config.pitch = pitch;
-      config.volume = volume;
-      config.format = this.voiceFormat;
-      traitsJson = JSON.stringify(config);
-    } else if (this.voiceEngineType === READ_ALOUD_VOICE_ENGINE_SYSTEM) {
-      const speed = this.parseNumeric(this.voiceSpeed);
-      const pitch = this.parseNumeric(this.voicePitch);
-      if (speed === null || pitch === null) {
-        this.onMessage(Strings.get('cloud_tts_numeric_voice_parameters'));
-        return null;
-      }
-      if (speed < 0.1 || speed > 4 || pitch < 0.1 || pitch > 4) {
-        this.onMessage('语速与音调需在 0.1 到 4 之间');
-        return null;
-      }
-      const config: CloudTtsVoiceConfig = defaultCloudTtsVoiceConfig();
-      config.speed = speed;
-      config.pitch = pitch;
-      traitsJson = JSON.stringify(config);
-    }
-    const styles = this.selectedDiscovered() === undefined
-      ? [] as string[]
-      : this.selectedDiscovered()?.styles ?? [];
-    const displayName = this.voiceNameInput.trim().length > 0
-      ? this.voiceNameInput.trim()
-      : this.voiceEngineName;
-    return {
-      id: existing === undefined
-        ? `voice:${now.toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`
-        : existing.id,
+    const draft: VoiceEditorDraft = {
+      editingVoiceId: this.editingVoiceId,
       engineType: this.voiceEngineType,
       engineId: this.voiceEngineId,
-      speakerId: speakerId,
-      displayName: displayName,
-      traitsJson: traitsJson,
-      emotionCatalogJson: JSON.stringify(styles),
-      managedBy: existing === undefined ? 'user' : existing.managedBy,
-      enabled: existing === undefined ? true : existing.enabled,
-      available: true,
-      excluded: existing === undefined ? false : existing.excluded,
-      revision: existing === undefined ? 1 : existing.revision + 1,
-      createdAt: existing === undefined ? now : existing.createdAt,
-      updatedAt: now
+      engineName: this.voiceEngineName,
+      voiceId: this.voiceIdInput,
+      voiceName: this.voiceNameInput,
+      locale: this.voiceLocale,
+      style: this.voiceStyle,
+      role: this.voiceRole,
+      instructions: this.voiceInstructions,
+      automaticEmotion: this.voiceAutomaticEmotion,
+      characterPersonality: this.voiceCharacterPersonality,
+      thoughtPerformance: this.voiceThoughtPerformance,
+      speed: this.voiceSpeed,
+      pitch: this.voicePitch,
+      volume: this.voiceVolume,
+      format: this.voiceFormat
     };
+    const updated = await this.ct.discoverVoices(draft);
+    // HTTP/系统引擎单条目录时容器回填 voiceId / voiceName，回写本页草稿。
+    this.voiceIdInput = updated.voiceId;
+    this.voiceNameInput = updated.voiceName;
+  }
+
+  /** 上游 `selectVoice(id)`：委托容器选中目录音色并回填草稿。 */
+  private selectDiscoveredVoice(id: string): void {
+    const draft: VoiceEditorDraft = {
+      editingVoiceId: this.editingVoiceId,
+      engineType: this.voiceEngineType,
+      engineId: this.voiceEngineId,
+      engineName: this.voiceEngineName,
+      voiceId: this.voiceIdInput,
+      voiceName: this.voiceNameInput,
+      locale: this.voiceLocale,
+      style: this.voiceStyle,
+      role: this.voiceRole,
+      instructions: this.voiceInstructions,
+      automaticEmotion: this.voiceAutomaticEmotion,
+      characterPersonality: this.voiceCharacterPersonality,
+      thoughtPerformance: this.voiceThoughtPerformance,
+      speed: this.voiceSpeed,
+      pitch: this.voicePitch,
+      volume: this.voiceVolume,
+      format: this.voiceFormat
+    };
+    const updated = this.ct.selectDiscoveredVoice(id, draft);
+    if (updated === null) {
+      return;
+    }
+    this.voiceIdInput = updated.voiceId;
+    this.voiceNameInput = updated.voiceName;
+    this.voiceLocale = updated.locale;
+    this.voiceStyle = updated.style;
+    this.voiceRole = updated.role;
+  }
+
+  /** 从页面音色表单组装容器草稿。 */
+  private voiceDraft(): VoiceEditorDraft {
+    return {
+      editingVoiceId: this.editingVoiceId,
+      engineType: this.voiceEngineType,
+      engineId: this.voiceEngineId,
+      engineName: this.voiceEngineName,
+      voiceId: this.voiceIdInput,
+      voiceName: this.voiceNameInput,
+      locale: this.voiceLocale,
+      style: this.voiceStyle,
+      role: this.voiceRole,
+      instructions: this.voiceInstructions,
+      automaticEmotion: this.voiceAutomaticEmotion,
+      characterPersonality: this.voiceCharacterPersonality,
+      thoughtPerformance: this.voiceThoughtPerformance,
+      speed: this.voiceSpeed,
+      pitch: this.voicePitch,
+      volume: this.voiceVolume,
+      format: this.voiceFormat
+    };
+  }
+
+  /** 上游 `buildVoice()`：校验与构造委托容器（逐条照抄逻辑在容器里）。 */
+  private buildVoice(): ReadAloudVoice | null {
+    return this.ct.buildVoice(this.voiceDraft());
   }
 
   private saveVoice(): void {
@@ -1761,7 +1574,7 @@ export struct ReadAloudEnginePage {
         }.width('100%').padding({ left: 16, right: 16, bottom: 16 });
         Scroll() {
           Column() {
-            ForEach(this.engineOptions(), (option: EngineOptionUi): void => {
+            ForEach(this.ctEngineOptions, (option: EngineOptionUi): void => {
               Row() {
                 Column() {
                   Text(option.title).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary)
@@ -2049,48 +1862,18 @@ export struct ReadAloudEnginePage {
    * 池列表先 `ensureSeeded()` 再 `listPools()`，映射成 (id, name, groupName, total)。
    */
   private async openPoolPicker(ids: string[]): Promise<void> {
-    const candidates: Set<string> = new Set<string>();
-    for (let index = 0; index < this.voices.length; index++) {
-      const voice = this.voices[index];
-      if (voice !== undefined && this.isRemovable(voice)) {
-        candidates.add(voice.id);
-      }
-    }
-    const raw = ids.length > 0 ? ids : this.selectedVoiceIds;
-    const picked: string[] = raw.filter((id: string): boolean => candidates.has(id));
-    if (picked.length === 0) {
-      return;
-    }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return;
     }
-    await VoicePoolStore.ensureSeeded(context);
-    const pools = await VoicePoolStore.listPools(context);
-    this.poolPickerVoiceIds = picked;
-    // 上游只在单选时填 voiceLabel（`picked.singleOrNull()` 的 displayName）。
-    const only = picked.length === 1 ? this.voiceById(picked[0] ?? '') : undefined;
-    this.poolPickerVoiceLabel = only === undefined
-      ? '' : (only.displayName.length > 0 ? only.displayName : only.speakerId);
-    this.poolPickerPools = pools;
     this.batchMenuVisible = false;
-    this.poolPickerVisible = true;
+    // 池候选与状态回推全部委托容器（对齐上游 CloudTtsViewModel.openPoolPicker）。
+    await this.ct.openPoolPicker(context as Context, ids);
   }
 
   /** 上游 `CloudTtsViewModel.addVoicesToPool(poolId)`。 */
-  private async confirmAddToPool(pool: CastPoolRow): Promise<void> {
-    const added = await this.onAddVoicesToPool(pool.id, this.poolPickerVoiceIds);
-    this.poolPickerVisible = false;
-    this.poolPickerVoiceIds = [];
-    this.poolPickerVoiceLabel = '';
-    this.poolPickerPools = [];
-    this.voiceBatchMode = false;
-    this.selectedVoiceIds = [];
-    if (added === 0) {
-      this.onMessage(Strings.get('cloud_tts_add_to_pool_none'));
-    } else {
-      this.onMessage(`已把 ${added} 个音色加入「${pool.name}」`);
-    }
+  private async confirmAddToPool(pool: VoicePoolOptionUi): Promise<void> {
+    await this.ct.confirmAddToPool(pool.id, pool.name);
   }
 
   @Builder
@@ -2100,12 +1883,7 @@ export struct ReadAloudEnginePage {
         Text(`添加到声音池（${this.poolPickerVoiceIds.length}）`)
           .fontSize(TITLE_MEDIUM).fontColor(this.textPrimary).layoutWeight(1);
         Text('关闭').fontSize(LABEL_MEDIUM).fontColor(this.accent)
-          .padding(8).onClick(() => {
-            this.poolPickerVisible = false;
-            this.poolPickerVoiceIds = [];
-            this.poolPickerVoiceLabel = '';
-            this.poolPickerPools = [];
-          });
+          .padding(8).onClick(() => { this.ct.dismissPoolPicker(); });
       }.width('100%').padding({ left: 16, right: 16, top: 16, bottom: 8 });
 
       Column({ space: 8 }) {
@@ -2120,7 +1898,7 @@ export struct ReadAloudEnginePage {
         } else {
           Scroll() {
             Column({ space: 6 }) {
-              ForEach(this.poolPickerPools, (pool: CastPoolRow) => {
+              ForEach(this.poolPickerPools, (pool: VoicePoolOptionUi) => {
                 Row() {
                   Column() {
                     Text(pool.name).fontSize(TITLE_SMALL_EMPHASIZED).fontColor(this.textPrimary)
@@ -2134,7 +1912,7 @@ export struct ReadAloudEnginePage {
                 .borderRadius(12)
                 .backgroundColor(this.surfaceSecondary)
                 .onClick(() => { void this.confirmAddToPool(pool); });
-              }, (pool: CastPoolRow) => `pool-${pool.id}`);
+              }, (pool: VoicePoolOptionUi) => `pool-${pool.id}`);
             }.width('100%');
           }
           .scrollable(ScrollDirection.Vertical).scrollBar(BarState.Off)
@@ -2149,12 +1927,12 @@ export struct ReadAloudEnginePage {
   }
 
   /** 上游池项 description：`groupName · N 个音色`（空段跳过）。 */
-  private poolDescription(pool: CastPoolRow): string {
+  private poolDescription(pool: VoicePoolOptionUi): string {
     const parts: string[] = [];
     if (pool.groupName.length > 0) {
       parts.push(pool.groupName);
     }
-    parts.push(`${pool.total} 个音色`);
+    parts.push(`${pool.memberCount} 个音色`);
     return parts.join(' · ');
   }
 
@@ -2180,8 +1958,7 @@ export struct ReadAloudEnginePage {
           this.onDeleteVoices(ids);
         }
         if (this.voiceBatchMode) {
-          this.voiceBatchMode = false;
-          this.selectedVoiceIds = [];
+          this.ct.toggleVoiceBatchMode();
         }
       }
     });
@@ -2230,11 +2007,7 @@ export struct ReadAloudEnginePage {
         AppTabRow({
           titles: ['音色', Strings.get('cloud_tts_engines_tab')],
           selectedIndex: this.selectedTab,
-          onSelect: (index: number) => {
-            this.selectedTab = index;
-            this.voiceBatchMode = false;
-            this.selectedVoiceIds = [];
-          }
+          onSelect: (index: number) => { this.ct.selectTab(index); }
         })
         if (this.selectedTab === CloudTtsTab.Voices) {
           this.voicesPage()
