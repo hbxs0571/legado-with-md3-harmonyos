@@ -1534,7 +1534,9 @@ export struct BookSourceManagePage {
             .accessibilityText(Strings.get('search'))
             .onClick(() => {
               const showSearch = !this.showSearch;
-              this.bookSourceVM.update({ showSearch, searchQuery: showSearch ? this.searchQuery : '' });
+              // 关搜索清空 searchQuery 后必须重建可见行：重构前 searchQuery 带 @Watch('onListInputChanged')
+              // 会自动触发 rebuild，镜像 @State 无 @Watch，这里显式传 true 补回该行为，否则列表卡在过滤态。
+              this.bookSourceVM.update({ showSearch, searchQuery: showSearch ? this.searchQuery : '' }, true);
             })
           Stack({ alignContent: Alignment.Center }) {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
