@@ -1,9 +1,8 @@
 import { HEADER_COLLAPSE_THRESHOLD, HEADER_EXPAND_THRESHOLD } from '../components/UiTokens';
 import { cardRadiusOf } from '../data/model/ThemeCardStyle';
 import curves from '@ohos.curves';
+import { Context } from '@kit.AbilityKit';
 import { Book } from '../model/Book';
-import { BookRepository } from '../data/repository/BookRepository';
-import { BookSourceRepository } from '../data/repository/BookSourceRepository';
 import { BookCover } from '../components/BookCover';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { AppTopBar, TopBarButton } from '../components/TopBar';
@@ -11,40 +10,22 @@ import { HomeDashboardSection, HOME_DASHBOARD_SECTIONS } from '../data/repositor
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { PullRefreshIndicator } from '../components/PullRefreshIndicator';
-import { DEFAULT_DAILY_READING_GOAL_MINUTES, MAX_DAILY_READING_GOAL_MINUTES } from '../data/repository/HomeDashboardSettingsRepository';
+import { DEFAULT_DAILY_READING_GOAL_MINUTES } from '../data/repository/HomeDashboardSettingsRepository';
 import { BODY_MEDIUM, BODY_SMALL, HEADLINE_MEDIUM, LABEL_LARGE, LABEL_MEDIUM, LABEL_SMALL, TITLE_MEDIUM, TITLE_SMALL } from '../components/typography/TypographyTokens';
 import { i18n, intl } from '@kit.LocalizationKit';
 import { HomepageFeed } from '../components/homepage/HomepageFeed';
-import { HomepageCoordinator } from '../bookSource/HomepageCoordinator';
 import {
-  HomepageFeedActions,
-  HomepageModuleUi,
-  ModuleLoadState
+  HomepageModuleUi
 } from '../data/model/HomepageContract';
-import { HomepageModule } from '../model/HomepageModule';
-import { HomepageModuleRepository } from '../data/repository/HomepageModuleRepository';
 import { SearchBookItem } from '../bookSource/SourceModels';
-import { AppLog } from '../lib/AppLog';
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
-import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+import { HomePageHost, HomeSnapshot, HomeViewModel } from '../viewmodel/HomeViewModel';
 
 /** 首页右上角菜单的宽度，与详情页溢出菜单同口径。 */
 const HOME_MENU_WIDTH: number = 260;
-
-/**
- * 界面态命名空间（批11e）。上游 `HomepageModuleFeed.kt:104` 的 `selectedRankingSources`
- * 是 `rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }`——排行榜模块里
- * 用户手动切过的源标题，进程回收后回来还要停在那个源上。
- */
-const HOME_UI_NAMESPACE: string = 'home';
-
-/** 排行榜选中源的落盘分隔符：记录用换行，字段用制表符（globalId 与标题都不会含这两个字符）。 */
-const RANKING_SOURCE_RECORD_SEP: string = '\n';
-const RANKING_SOURCE_FIELD_SEP: string = '\t';
 
 @Component
 export struct HomePage {
@@ -138,6 +119,11 @@ export struct HomePage {
    */
   onOpenOnlineBookWithKey: (book: SearchBookItem, sharedCoverKey: string) => void =
     (_book: SearchBookItem, _sharedCoverKey: string) => {};
+  // ---- 阶段B 状态容器：业务状态与业务方法的唯一权威 ----
+  // 页面保留同名镜像 @State 供 build 读取（保证响应式依赖），写入统一经 vm.update →
+  // bindStateSink → applySnapshot 回填；宿主动作/页面输入经 HomePageHost getter 实时读。
+  // 镜像字段与 HomeSnapshot 一一对应，只读、不写 getter（E-060）。
+  private vm: HomeViewModel = new HomeViewModel();
   @State showHomeOptions: boolean = false;
   @State moreMenuVisible: boolean = false;
   @State refreshing: boolean = false;
@@ -162,198 +148,63 @@ export struct HomePage {
   private homeScroller: Scroller = new Scroller();
 
   /**
-   * 首页 Feed：进页时同步模块定义并逐个加载首屏。
-   *
-   * 对齐上游 `HomepageViewModel.kt:420-464 syncModulesFromSource` + `:466-582 loadModule`：
-   * 先按书源 JSON 的 `homepageModules` 把模块行写进库（用户自建/未变化的跳过），
-   * 再把模块行投影成界面模型，然后并发把每个模块的首屏内容取回来。
+   * VM 整份回推 → 页面镜像 @State。
+   * 对象/数组字段先比引用再赋值：`bindPopup.onStateChange` / 弹层 onDisappear 在渲染期
+   * 同步回调 vm.update → publish → 本方法；整份无条件赋值会让 Map/数组 @State 在 build 期
+   * 被改写，触发 ArkUI「State variable has changed during render」应用错误（E-064 教训）。
    */
-  aboutToAppear(): void {
-    // 批11e：上游 `HomepageModuleFeed.kt:104` 的 `selectedRankingSources` 是 `rememberSaveable`。
-    // 落盘形态是「globalId<TAB>标题」逐行拼接——`preferences` 只收标量，装不下 Map。
-    UiStateStore.open(this.getUIContext().getHostContext() as Context);
-    const saved = UiStateStore.getString(HOME_UI_NAMESPACE, 'selectedRankingTitles', '');
-    if (saved.length > 0) {
-      const restored: Map<string, string> = new Map<string, string>();
-      for (const record of saved.split(RANKING_SOURCE_RECORD_SEP)) {
-        const fields: string[] = record.split(RANKING_SOURCE_FIELD_SEP);
-        if (fields.length === 2 && fields[0].length > 0) {
-          restored.set(fields[0], fields[1]);
-        }
+  private applySnapshot(s: HomeSnapshot): void {
+    this.showHomeOptions = s.showHomeOptions;
+    this.moreMenuVisible = s.moreMenuVisible;
+    this.refreshing = s.refreshing;
+    this.refreshArmed = s.refreshArmed;
+    this.refreshPullOffset = s.refreshPullOffset;
+    this.collapsedHeader = s.collapsedHeader;
+    this.showGoalDialog = s.showGoalDialog;
+    this.goalDraft = s.goalDraft;
+    if (this.homepageModules !== s.homepageModules) { this.homepageModules = s.homepageModules; }
+    if (this.selectedRankingTitles !== s.selectedRankingTitles) { this.selectedRankingTitles = s.selectedRankingTitles; }
+    this.errorDetailMessage = s.errorDetailMessage;
+  }
+
+  /** 构造 VM 宿主：页面输入 getter + 回调转发。 */
+  private buildHost(): HomePageHost {
+    const page = this;
+    return {
+      getContext: (): Context | undefined =>
+        page.getUIContext().getHostContext() as Context | undefined,
+      getBooks: (): Book[] => page.books,
+      getGoalMinutes: (): number => page.goalMinutes,
+      onOpenBook: (book: Book): void => { page.onOpenBook(book); },
+      onOpenBookInfo: (book: Book): void => { page.onOpenBookInfo(book); },
+      onOpenBookshelf: (): void => { page.onOpenBookshelf(); },
+      onOpenReadRecords: (): void => { page.onOpenReadRecords(); },
+      onUnavailableAction: (message: string): void => { page.onUnavailableAction(message); },
+      onPullRefresh: (): Promise<void> => page.onPullRefresh(),
+      onGoalChange: (minutes: number): void => { page.onGoalChange(minutes); },
+      onDismissBackupSheet: (): void => { page.onDismissBackupSheet(); },
+      onOpenExploreShow: (title: string, sourceUrl: string, exploreUrl: string): void => {
+        page.onOpenExploreShow(title, sourceUrl, exploreUrl);
+      },
+      onOpenOnlineBookWithKey: (book: SearchBookItem, sharedCoverKey: string): void => {
+        page.onOpenOnlineBookWithKey(book, sharedCoverKey);
       }
-      this.selectedRankingTitles = restored;
-    }
-    this.reloadHomepageModules();
+    };
+  }
+
+  aboutToAppear(): void {
+    // 阶段B：先绑定 host 与状态 sink（bindStateSink 绑定即回推一次，灌满镜像），
+    // 再由 VM.attach() 读排行榜选中源并同步模块、逐个加载首屏。
+    this.vm.bindHost(this.buildHost());
+    this.vm.bindStateSink((s: HomeSnapshot): void => { this.applySnapshot(s); });
+    this.vm.attach();
   }
 
   aboutToDisappear(): void {
-    // 批11e：与 `aboutToAppear` 的读取成对。
-    const records: string[] = [];
-    this.selectedRankingTitles.forEach((title: string, globalId: string) => {
-      records.push(`${globalId}${RANKING_SOURCE_FIELD_SEP}${title}`);
-    });
-    const values = new Map<string, UiStateValue>();
-    values.set('selectedRankingTitles', records.join(RANKING_SOURCE_RECORD_SEP));
-    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, HOME_UI_NAMESPACE, values);
+    this.vm.detach();
+    this.vm.dispose();
   }
 
-  /** 重读模块行 → 同步 → 重新投影 → 逐个加载；下拉刷新也走这里。 */
-  private async reloadHomepageModules(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      // 同步要遍历书源表，而 `BookSourceRepository` 的缓存只在 `load()` 后非空。
-      // 首页是应用启动后的第一屏之一，用户可能从没进过发现页/搜索页，不在这里读一次
-      // 就会拿到空列表，模块永远同步不进来。
-      await appContainer().bookSource.load(context);
-      await appContainer().homepageModule.load(context);
-      await HomepageCoordinator.syncAllSources(context);
-    } catch (error) {
-      // 同步失败不该让首页整块空白：下面仍按库里已有的模块渲染。
-      AppLog.put('首页模块同步失败：' + (error instanceof Error ? error.message : String(error)));
-    }
-    const rows: HomepageModule[] = appContainer().homepageModule.getAll();
-    const states: Map<string, ModuleLoadState> = new Map<string, ModuleLoadState>();
-    for (const module of this.homepageModules) {
-      states.set(module.globalId, module.state);
-    }
-    this.homepageModules = HomepageCoordinator.modulesOf(rows, states);
-    // 上游 `loadModule` 是每个模块各自独立加载，一个失败不影响其他。
-    for (const module of this.homepageModules) {
-      this.loadModuleState(module);
-    }
-  }
-
-  /** 取单个模块的首屏内容并替换它的 `state`（整体换数组触发重绘）。 */
-  private loadModuleState(module: HomepageModuleUi): void {
-    HomepageCoordinator.loadModule(module, this.books).then((state: ModuleLoadState) => {
-      this.replaceModuleState(module.globalId, state);
-    }).catch((error: Error) => {
-      this.replaceModuleState(module.globalId, ModuleLoadState.error(error.message));
-    });
-  }
-
-  /** 按 globalId 替换某个模块的加载态。 */
-  private replaceModuleState(globalId: string, state: ModuleLoadState): void {
-    const next: HomepageModuleUi[] = [];
-    let changed = false;
-    for (const module of this.homepageModules) {
-      if (module.globalId !== globalId) {
-        next.push(module);
-        continue;
-      }
-      const updated = new HomepageModuleUi();
-      updated.sourceUrl = module.sourceUrl;
-      updated.setName = module.setName;
-      updated.globalId = module.globalId;
-      updated.type = module.type;
-      updated.title = module.title;
-      updated.exploreUrl = module.exploreUrl;
-      updated.customSetId = module.customSetId;
-      updated.layoutConfig = module.layoutConfig;
-      updated.config = module.config;
-      updated.state = state;
-      next.push(updated);
-      changed = true;
-    }
-    if (changed) {
-      this.homepageModules = next;
-    }
-  }
-
-  private moduleOf(globalId: string): HomepageModuleUi | undefined {
-    for (const module of this.homepageModules) {
-      if (module.globalId === globalId) { return module; }
-    }
-    return undefined;
-  }
-
-  /** 无限模块触底翻页（上游 `loadMoreModule(globalId)`）。 */
-  private async loadMoreModule(globalId: string): Promise<void> {
-    const module = this.moduleOf(globalId);
-    if (module === undefined) { return; }
-    const current = module.state;
-    if (current.kind !== 'loaded' || current.isLoadingMore || !current.hasMore) { return; }
-    this.replaceModuleState(globalId, ModuleLoadState.loaded(current.books, current.hasMore, true, current.page));
-    const state = await HomepageCoordinator.loadMoreModule(module, this.books);
-    this.replaceModuleState(globalId, state);
-  }
-
-  /** 重试某个模块（上游 `retryModule(globalId)`）。 */
-  private retryModule(globalId: string): void {
-    const module = this.moduleOf(globalId);
-    if (module === undefined) { return; }
-    this.replaceModuleState(globalId, ModuleLoadState.loading());
-    this.loadModuleState(module);
-  }
-
-  /** 点模块标题箭头：带当前选中的排行榜源跳到探索结果页。 */
-  private openModuleExplore(sourceUrl: string, exploreUrl: string, title: string): void {
-    this.onOpenExploreShow(title, sourceUrl, exploreUrl);
-  }
-
-  /** 点按钮组里的一个分类。 */
-  private openModuleKind(sourceUrl: string, url: string, title: string): void {
-    this.onOpenExploreShow(title, sourceUrl, url);
-  }
-
-  /**
-   * 首页 Feed 的六个回调（上游 `HomepageFeedActions`）。
-   * 每次 build 现造一份：它只是闭包集合，不持有状态。
-   */
-  private homepageActions(): HomepageFeedActions {
-    const actions = new HomepageFeedActions();
-    actions.onModuleHeaderClick = (sourceUrl: string, exploreUrl: string, title: string) => {
-      this.openModuleExplore(sourceUrl, exploreUrl, title);
-    };
-    actions.onRetryModule = (globalId: string) => {
-      this.retryModule(globalId);
-    };
-    actions.onLoadMoreModule = (globalId: string) => {
-      this.loadMoreModule(globalId);
-    };
-    actions.onBookClick = (book: SearchBookItem, sharedCoverKey: string) => {
-      this.onOpenOnlineBookWithKey(book, sharedCoverKey);
-    };
-    actions.onKindUrlClick = (sourceUrl: string, url: string, title: string) => {
-      this.openModuleKind(sourceUrl, url, title);
-    };
-    actions.onRefreshButtonGroup = (globalId: string) => {
-      this.retryModule(globalId);
-    };
-    return actions;
-  }
-
-  /** 切换某个模块的排行榜源。 */
-  private selectRankingSource(globalId: string, title: string): void {
-    const next: Map<string, string> = new Map<string, string>();
-    this.selectedRankingTitles.forEach((value: string, key: string) => {
-      next.set(key, value);
-    });
-    next.set(globalId, title);
-    this.selectedRankingTitles = next;
-  }
-
-  /**
-   * 下拉刷新。
-   *
-   * 上游对应 HomepageViewModel.kt:648-663 的 onRefresh()：取消在途加载、重新从各模块
-   * 拉一遍、全部结束后把 isRefreshing 置回 false。本地首页的数据源是 books 表、
-   * read_record 表与 homepage_modules 表，所以除了 Index.refreshHomeFromPull 重读前两张，
-   * 这里还要把模块定义重新同步并逐个重拉。
-   */
-  private async handlePullToRefresh(): Promise<void> {
-    if (this.refreshing) { return; }
-    this.refreshing = true;
-    try {
-      await this.onPullRefresh();
-      await this.reloadHomepageModules();
-    } catch (_) {
-      // 刷新失败不该把界面卡在转圈状态，只收掉指示器。
-    } finally {
-      this.refreshing = false;
-    }
-  }
 
   /**
    * 自绘指示器。
@@ -390,8 +241,8 @@ export struct HomePage {
       items: this.moreMenuItems(),
       panelWidth: HOME_MENU_WIDTH,
       onSelect: (key: string) => {
-        this.moreMenuVisible = false;
-        if (key === 'home_sections') { this.showHomeOptions = true; }
+        this.vm.update({ moreMenuVisible: false });
+        if (key === 'home_sections') { this.vm.update({ showHomeOptions: true }); }
       }
     })
   }
@@ -406,12 +257,12 @@ export struct HomePage {
       icon: 'settings',
       showDivider: false,
       accessibilityLabel: Strings.get('homepage_module_manage'),
-      onSelect: () => { this.showHomeOptions = !this.showHomeOptions; }
+      onSelect: () => { this.vm.update({ showHomeOptions: !this.showHomeOptions }); }
     })
     // menuMode: true 让 TopBarButton 不注册自己的 onClick，点击手势交给外层 bindPopup。
     // 上游 `HomeScreen.kt:454-457`：溢出菜单入口取 `R.string.more_menu`。
     TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_menu') })
-      .onClick(() => { this.moreMenuVisible = !this.moreMenuVisible; })
+      .onClick(() => { this.vm.update({ moreMenuVisible: !this.moreMenuVisible }); })
       .bindPopup(this.moreMenuVisible, {
         builder: this.MoreMenu,
         placement: Placement.BottomRight,
@@ -419,7 +270,7 @@ export struct HomePage {
         enableArrow: false,
         autoCancel: true,
         width: HOME_MENU_WIDTH,
-        onStateChange: (event: PopupStateChangeParam) => { this.moreMenuVisible = event.isVisible; }
+        onStateChange: (event: PopupStateChangeParam) => { this.vm.update({ moreMenuVisible: event.isVisible }); }
       })
   }
 
@@ -471,13 +322,6 @@ export struct HomePage {
     return localBooks.slice(start).reverse();
   }
 
-  private openBook(book: Book): void {
-    if (appContainer().book.isBodyMissing(book)) {
-      this.onOpenBookInfo(book);
-    } else {
-      this.onOpenBook(book);
-    }
-  }
 
   private getRecentBookProgress(book: Book): number {
     return Math.max(0, Math.min(100, book.progress));
@@ -556,7 +400,7 @@ export struct HomePage {
               .width('100%').height(3).color(this.themeColorAccent).backgroundColor('#3A3B43')
               .animation({ duration: 300, curve: Curve.EaseInOut })
             }.width('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(this.homeCardRadius(17)).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
-              .onClick(() => this.openBook(this.getRecentBook()))
+              .onClick(() => this.vm.openBook(this.getRecentBook()))
           } else if (this.visibleSections.includes('recentBook')) {
             Column() {
               Row() {
@@ -585,7 +429,7 @@ export struct HomePage {
               Row() {
                 ForEach(this.getRecentBooks(), (book: Book) => {
                   BookCover({ book: book, mini: true, displayWidth: 60, displayHeight: 84, cornerRadius: 12 })
-                    .margin({ right: 8 }).onClick(() => this.openBook(book))
+                    .margin({ right: 8 }).onClick(() => this.vm.openBook(book))
                     // 上游取 HomeScreen.kt:1031 bookAccessibilityLabel(name, author)
                     .accessibilityText(`${book.title}，${book.author}`)
                 }, (book: Book) => book.id)
@@ -600,8 +444,7 @@ export struct HomePage {
               Blank()
               Stack({ alignContent: Alignment.Center }) { AppGlyph({ name: 'pencil', glyphSize: 18 }) }.width(36).height(36).backgroundColor('#24252C').borderRadius(22)
                 .onClick(() => {
-                  this.goalDraft = `${this.goalMinutes}`;
-                  this.showGoalDialog = true;
+                  this.vm.update({ goalDraft: `${this.goalMinutes}`, showGoalDialog: true });
                 })
                 // 上游取 HomeScreen.kt:1085 home_set_goal
                 .accessibilityText(Strings.get('home_set_goal'))
@@ -657,12 +500,12 @@ export struct HomePage {
           // 直接铺当前书源的全部模块；infinite 模块由 Feed 内部挪到末尾。
           HomepageFeed({
             modules: this.homepageModules,
-            actions: this.homepageActions(),
+            actions: this.vm.homepageActions(),
             coverSettings: this.coverSettings,
             isNight: this.themePureBlack,
             selectedRankingTitles: this.selectedRankingTitles,
-            onSourceSelected: (globalId: string, title: string) => this.selectRankingSource(globalId, title),
-            onErrorDetail: (message: string) => { this.errorDetailMessage = message; }
+            onSourceSelected: (globalId: string, title: string) => this.vm.selectRankingSource(globalId, title),
+            onErrorDetail: (message: string) => { this.vm.update({ errorDetailMessage: message }); }
           }).margin({ top: 12 })
         }.width('100%').alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
           // 底部内缩：上游 `HomepageModuleFeed.kt:126` 是
@@ -681,7 +524,7 @@ export struct HomePage {
           if (shouldCollapse !== this.collapsedHeader) {
             // 顶部折叠是位移，用弹簧收尾更自然；弹簧不吃 duration，删掉（写了也不生效）。
             this.getUIContext().animateTo({ curve: curves.springMotion(0.35, 0.86) }, () => {
-              this.collapsedHeader = shouldCollapse;
+              this.vm.update({ collapsedHeader: shouldCollapse });
             });
           }
         })
@@ -693,16 +536,16 @@ export struct HomePage {
         // 指示器最多下移 120vp：内容已被 position 钉住，只有指示器跟手，不封顶的话
         // 一拉就能滑到屏幕中部（实测到了 y≈1984），上游是「从顶部探出一小段」。
         .maxPullDownDistance(120)
-        .onRefreshing(() => { this.handlePullToRefresh(); })
+        .onRefreshing(() => { this.vm.handlePullToRefresh(); })
         // RefreshStatus: Inactive / Drag / OverDrag / Refresh / Done。
         // OverDrag 就是「已拉过阈值、松手会刷」，用它驱动指示器换对勾。
         .onStateChange((state: RefreshStatus) => {
           const armed = state === RefreshStatus.OverDrag;
-          if (armed !== this.refreshArmed) { this.refreshArmed = armed; }
+          if (armed !== this.refreshArmed) { this.vm.update({ refreshArmed: armed }); }
         })
         // 每帧报当前下拉距离（vp），喂给指示器做跟手旋转。
         .onOffsetChange((offset: number) => {
-          this.refreshPullOffset = offset;
+          this.vm.update({ refreshPullOffset: offset });
         })
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
       // 同一组件只挂一个 bindSheet（项目已踩过挂多个只有最后一个生效的坑），
@@ -714,11 +557,11 @@ export struct HomePage {
         dragBar: true,
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => { this.showHomeOptions = false; this.showGoalDialog = false; this.onDismissBackupSheet(); }
+        onDisappear: () => { this.vm.update({ showHomeOptions: false, showGoalDialog: false }); this.onDismissBackupSheet(); }
       })
       .bindContentCover(this.errorDetailMessage.length > 0, this.errorDetailDialog(), {
         modalTransition: ModalTransition.NONE,
-        onDisappear: () => { this.errorDetailMessage = ''; }
+        onDisappear: () => { this.vm.update({ errorDetailMessage: '' }); }
       })
   }
 
@@ -737,34 +580,11 @@ export struct HomePage {
         text: this.errorDetailMessage,
         confirmText: Strings.get('ai_cast_copy_request'),
         dismissText: '关闭',
-        onConfirm: () => { this.copyErrorDetail(); },
-        onDismiss: () => { this.errorDetailMessage = ''; }
+        onConfirm: () => { this.vm.copyErrorDetail(); },
+        onDismiss: () => { this.vm.update({ errorDetailMessage: '' }); }
       })
     }.width('100%').height('100%').justifyContent(FlexAlign.Center)
       .backgroundColor('#66000000')
-  }
-
-  /** 复制错误详情到剪贴板后关闭对话框（上游 `context.sendTo(match)`）。 */
-  private copyErrorDetail(): void {
-    const text = this.errorDetailMessage;
-    this.errorDetailMessage = '';
-    if (text.length === 0) { return; }
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
-    pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已复制错误详情');
-    }).catch(() => {
-      this.onUnavailableAction('复制失败，剪贴板不可用');
-    });
-  }
-
-  /** 确认设定阅读目标：解析输入、钳到 [1, 1440]（与上游 coerceIn 同口径）后回写偏好。 */
-  private confirmGoal(): void {
-    const parsed: number = parseInt(this.goalDraft, 10);
-    const minutes: number = isNaN(parsed)
-      ? this.goalMinutes
-      : Math.min(MAX_DAILY_READING_GOAL_MINUTES, Math.max(1, parsed));
-    this.onGoalChange(minutes);
-    this.showGoalDialog = false;
   }
 
   /**
@@ -905,14 +725,14 @@ export struct HomePage {
         TextInput({ text: this.goalDraft, placeholder: '30' })
           .type(InputType.Number).fontSize(TITLE_SMALL).height(44).layoutWeight(1)
           .backgroundColor('#22232A').borderRadius(9)
-          .onChange((value: string) => { this.goalDraft = value; })
+          .onChange((value: string) => { this.vm.update({ goalDraft: value }); })
       }.width('100%').padding({ left: 18, right: 18, top: 8, bottom: 8 })
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary).padding(10)
-          .onClick(() => { this.showGoalDialog = false; this.goalDraft = ''; })
+          .onClick(() => { this.vm.update({ showGoalDialog: false, goalDraft: '' }); })
         Blank()
         Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).padding(10)
-          .onClick(() => this.confirmGoal())
+          .onClick(() => this.vm.confirmGoal())
       }.width('100%').padding({ left: 10, right: 10, top: 6, bottom: 16 })
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -967,8 +787,6 @@ struct SummaryCard {
       .backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#121212' : this.themeColorSurfaceElevated)).borderRadius(cardRadiusOf(this.themeCardOverride, this.themeCardRadius, 14)).onClick(() => this.onSelect()).backgroundImage(this.themeItemBackground.length > 0 ? `file://${this.themeItemBackground}` : $r('app.media.transparent_pixel'), ImageRepeat.NoRepeat)
   }
 }
-
-
 
 
 
