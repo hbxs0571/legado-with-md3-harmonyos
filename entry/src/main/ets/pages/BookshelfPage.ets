@@ -79,13 +79,12 @@ import {
   AutoGroupApplyResultUi,
   AutoGroupBookUi,
   AutoGroupEngine,
-  AutoGroupError,
   AutoGroupGroupUi,
   AutoGroupIgnoredBookUi,
-  AutoGroupOptions,
-  AutoGroupPhase,
-  AutoGroupPlan
+  AutoGroupPhase
 } from '../data/model/AutoGroupEngine';
+// C-14：AI 自动分组会话（八阶段 + 方案编辑 + 确认执行）搬进 `AiAutoGroupViewModel`。
+import { AiAutoGroupHost, AiAutoGroupSnapshot, AiAutoGroupViewModel } from '../viewmodel/AiAutoGroupViewModel';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
@@ -350,6 +349,8 @@ export struct BookshelfPage {
   @State groupUiState: GroupUiStateModel = new GroupUiStateModel();
   /** 批6：分组管理容器，`aboutToAppear` 建、`aboutToDisappear` 释放。 */
   private groupModel: GroupViewModel | undefined = undefined;
+  /** C-14：AI 自动分组会话容器（r464）。 */
+  private aiModel: AiAutoGroupViewModel | undefined = undefined;
   /** 批5：标签分组规则容器，`aboutToAppear` 建、`aboutToDisappear` 释放。
    *  编辑字段由面板局部态持有（对齐上游 remember），VM 只管保存/复制/粘贴/同步四支业务。 */
   private tagRuleModel: TagGroupRuleViewModel | undefined = undefined;
@@ -631,6 +632,8 @@ export struct BookshelfPage {
     this.bindGroupModel();
     // 批5：标签分组规则容器同理（保存/复制/粘贴/同步四支走 VM）。
     this.bindTagRuleModel();
+    // C-14：AI 自动分组会话容器（r464）。
+    this.bindAiAutoGroupModel();
     // 初始值就是「加载中」时 @Watch 不会触发，这里补一次。
     if (this.bookshelfLoading) { this.titleCharMode = true; }
   }
@@ -655,6 +658,10 @@ export struct BookshelfPage {
     if (this.tagRuleModel !== undefined) {
       this.tagRuleModel.dispose();
       this.tagRuleModel = undefined;
+    }
+    if (this.aiModel !== undefined) {
+      this.aiModel.dispose();
+      this.aiModel = undefined;
     }
   }
 
@@ -2190,28 +2197,57 @@ export struct BookshelfPage {
   }
 
   /**
-   * C-14：打开 AI 自动分组面板。上游 StartSession 先读书架（LoadingSource），
-   * 再进预检页；本地书架数据已在内存，同样先亮一次 LoadingSource 再转 Preflight，
-   * 保持与上游一致的阶段序列。
+   * C-14：AI 自动分组会话（阶段B r464 起业务在 `viewmodel/AiAutoGroupViewModel.ets`）。
+   *
+   * 页面只做镜像 @State 与 UI：所有会话状态写入走 `this.aiModel.update(...)` 或 VM 方法；
+   * 宿主输入（books / 自定义分组 / 书籍稳定键 / 分组落库回调）经 AiAutoGroupHost 实时读。
    */
+  private bindAiAutoGroupModel(): void {
+    if (this.aiModel !== undefined) { return; }
+    const model = new AiAutoGroupViewModel();
+    model.bindStateSink((state: AiAutoGroupSnapshot): void => { this.applyAiAutoGroupSnapshot(state); });
+    model.bindHost(this.buildAiAutoGroupHost());
+    model.attach();
+    this.aiModel = model;
+  }
+
+  private applyAiAutoGroupSnapshot(s: AiAutoGroupSnapshot): void {
+    this.showAiAutoGroup = s.showAiAutoGroup;
+    this.aiPhase = s.aiPhase;
+    this.aiIncrementalOnly = s.aiIncrementalOnly;
+    this.aiIncludeBookIntro = s.aiIncludeBookIntro;
+    this.aiDeepThinking = s.aiDeepThinking;
+    this.aiGroupingInstruction = s.aiGroupingInstruction;
+    if (this.aiGroups !== s.aiGroups) { this.aiGroups = s.aiGroups; }
+    if (this.aiIgnoredBooks !== s.aiIgnoredBooks) { this.aiIgnoredBooks = s.aiIgnoredBooks; }
+    this.aiApplyResult = s.aiApplyResult;
+    this.aiErrorText = s.aiErrorText;
+    this.aiRevisionInstruction = s.aiRevisionInstruction;
+    this.aiNewGroupName = s.aiNewGroupName;
+    this.aiBatchText = s.aiBatchText;
+    this.aiMoveMenuKey = s.aiMoveMenuKey;
+  }
+
+  private buildAiAutoGroupHost(): AiAutoGroupHost {
+    const page = this;
+    return {
+      getBooks: (): Book[] => page.books,
+      getUserGroups: (): BookGroup[] => page.getUserGroups(),
+      getBookKey: (book: Book): string => page.bookKey(book),
+      onAddGroupDraft: (draft: BookGroupDraft): Promise<void> => page.onAddGroupDraft(draft),
+      onSetBooksGroupsByNames: (bookKeys: string[], groupNames: string[]): Promise<void> =>
+        page.onSetBooksGroupsByNames(bookKeys, groupNames),
+      onUnavailableAction: (message: string): void => { page.onUnavailableAction(message); },
+      onOpenApplyDialog: (): void => { page.openAiApplyDialog(); },
+      onCloseApplyDialog: (): void => { page.closeAiApplyDialog(); }
+    };
+  }
+
+  /** 打开 AI 自动分组面板（上游 StartSession）。 */
   private openAiAutoGroup(): void {
-    this.aiPhase = 'LoadingSource';
-    this.aiIncrementalOnly = true;
-    this.aiIncludeBookIntro = false;
-    this.aiDeepThinking = false;
-    this.aiGroupingInstruction = '';
-    this.aiGroups = [];
-    this.aiIgnoredBooks = [];
-    this.aiApplyResult = undefined;
-    this.aiErrorText = '';
-    this.aiRevisionInstruction = '';
-    this.aiNewGroupName = '';
-    this.closeAiApplyDialog();
-    this.aiBatchText = '';
-    this.showAiAutoGroup = true;
-    setTimeout(() => {
-      if (this.aiPhase === 'LoadingSource') { this.aiPhase = 'Preflight'; }
-    }, 60);
+    const model = this.aiModel;
+    if (model === undefined) { return; }
+    model.openSession();
   }
 
   /** 参与分析的公开分组：私密分组不参与（上游：私密分组保持不变）。 */
@@ -2233,7 +2269,7 @@ export struct BookshelfPage {
     }).length;
   }
 
-  /** 已有公开分组数与已有分组的书籍数（预检页第二行）。 */
+  /** 已有分组的书籍数（预检页第二行）。 */
   private aiExistingGroupedCount(): number {
     return this.books.filter((book: Book) => {
       const names: string[] = book.groupNames === undefined ? [] : book.groupNames;
@@ -2241,167 +2277,46 @@ export struct BookshelfPage {
     }).length;
   }
 
-  /** 执行一次分析，进 Reviewing 或 Error。 */
-  private runAiAnalyze(): void {
-    const options: AutoGroupOptions = {
-      incrementalOnly: this.aiIncrementalOnly,
-      includeBookIntro: this.aiIncludeBookIntro,
-      enableDeepThinking: this.aiDeepThinking,
-      groupingInstruction: this.aiGroupingInstruction
-    };
-    try {
-      const plan: AutoGroupPlan = AutoGroupEngine.analyze({
-        books: this.books,
-        publicGroups: this.aiPublicGroups(),
-        options: options
-      });
-      this.aiGroups = plan.groups;
-      this.aiIgnoredBooks = plan.ignoredBooks;
-      this.aiErrorText = '';
-      this.aiBatchText = '';
-      this.aiPhase = 'Reviewing';
-    } catch (error) {
-      const kind = error instanceof AutoGroupError ? (error as AutoGroupError).kind : 'Unexpected';
-      this.aiErrorText = kind === 'EmptyBookshelf'
-        ? Strings.get('ai_auto_group_error_empty_shelf')
-        : Strings.get('ai_auto_group_error_unexpected');
-      this.aiPhase = 'Error';
-    }
-  }
-
   /** 预检页「开始分析」。 */
   private aiStartAnalyze(): void {
-    if (this.aiCandidateCount() === 0) {
-      this.aiErrorText = this.aiIncrementalOnly
-        ? Strings.get('ai_auto_group_no_ungrouped_books')
-        : Strings.get('ai_auto_group_error_empty_shelf');
-      this.aiPhase = 'Error';
-      return;
-    }
-    this.aiPhase = 'Analyzing';
-    setTimeout(() => {
-      if (this.aiPhase !== 'Analyzing') { return; }
-      this.runAiAnalyze();
-    }, 80);
+    const model = this.aiModel;
+    if (model !== undefined) { model.startAnalyze(); }
   }
 
-  /** Review 页「重新调整」：把调整要求并进补充要求后重算。 */
+  /** Review 页「重新调整」。 */
   private aiRevise(): void {
-    const extra = this.aiRevisionInstruction.trim();
-    if (extra.length === 0) {
-      this.onUnavailableAction(Strings.get('ai_auto_group_message_enter_revision'));
-      return;
-    }
-    this.aiGroupingInstruction = this.aiGroupingInstruction.length > 0
-      ? `${this.aiGroupingInstruction}；${extra}`
-      : extra;
-    this.aiRevisionInstruction = '';
-    this.aiPhase = 'Revising';
-    setTimeout(() => {
-      if (this.aiPhase !== 'Revising') { return; }
-      this.runAiAnalyze();
-    }, 80);
+    const model = this.aiModel;
+    if (model !== undefined) { model.revise(); }
   }
 
-  /** Review 页改分组名；复用标志保持不变。 */
+  /** Review 页改分组名。 */
   private aiRenameGroup(key: string, name: string): void {
-    this.aiGroups = this.aiGroups.map((group: AutoGroupGroupUi): AutoGroupGroupUi => {
-      if (group.key !== key) { return group; }
-      return {
-        key: group.key,
-        name: name,
-        description: group.description,
-        reuseExisting: group.reuseExisting,
-        books: group.books
-      };
-    });
+    const model = this.aiModel;
+    if (model !== undefined) { model.renameGroup(key, name); }
   }
 
-  /** Review 页删分组：组里的书转入未处理，不丢书。 */
+  /** Review 页删分组。 */
   private aiRemoveGroup(key: string): void {
-    const target = this.aiGroups.find((group: AutoGroupGroupUi) => group.key === key);
-    if (target === undefined) { return; }
-    const moved: AutoGroupIgnoredBookUi[] = target.books.map((book: AutoGroupBookUi): AutoGroupIgnoredBookUi => {
-      return { bookUrl: book.bookUrl, name: book.name, author: book.author, reason: '已从方案中移除' };
-    });
-    this.aiIgnoredBooks = this.aiIgnoredBooks.concat(moved);
-    this.aiGroups = this.aiGroups.filter((group: AutoGroupGroupUi) => group.key !== key);
+    const model = this.aiModel;
+    if (model !== undefined) { model.removeGroup(key); }
   }
 
   /** Review 页新增一个空分组。 */
   private aiAddGroup(): void {
-    const name = this.aiNewGroupName.trim();
-    if (name.length === 0) {
-      this.onUnavailableAction('分组名称不能为空');
-      return;
-    }
-    if (this.aiGroups.some((group: AutoGroupGroupUi) => group.key === name)) {
-      this.onUnavailableAction('分组名称已存在');
-      return;
-    }
-    const reuse = this.aiPublicGroups().some((group: BookGroup) => group.groupName === name);
-    this.aiGroups = this.aiGroups.concat([{
-      key: name,
-      name: name,
-      description: '手动新增的分组',
-      reuseExisting: reuse,
-      books: []
-    }]);
-    this.aiNewGroupName = '';
+    const model = this.aiModel;
+    if (model !== undefined) { model.addGroup(); }
   }
 
   /** Review 页把一本书移到另一组。 */
   private aiMoveBook(bookUrl: string, targetKey: string): void {
-    let moved: AutoGroupBookUi | undefined = undefined;
-    this.aiGroups = this.aiGroups.map((group: AutoGroupGroupUi): AutoGroupGroupUi => {
-      const hit = group.books.find((book: AutoGroupBookUi) => book.bookUrl === bookUrl);
-      if (hit === undefined) { return group; }
-      moved = hit;
-      return {
-        key: group.key,
-        name: group.name,
-        description: group.description,
-        reuseExisting: group.reuseExisting,
-        books: group.books.filter((book: AutoGroupBookUi) => book.bookUrl !== bookUrl)
-      };
-    });
-    if (moved === undefined) { return; }
-    const target = moved as AutoGroupBookUi;
-    this.aiGroups = this.aiGroups.map((group: AutoGroupGroupUi): AutoGroupGroupUi => {
-      if (group.key !== targetKey) { return group; }
-      return {
-        key: group.key,
-        name: group.name,
-        description: group.description,
-        reuseExisting: group.reuseExisting,
-        books: group.books.concat([target])
-      };
-    });
+    const model = this.aiModel;
+    if (model !== undefined) { model.moveBook(bookUrl, targetKey); }
   }
 
   /** Review 页把一本书标成不处理。 */
   private aiIgnoreBook(bookUrl: string): void {
-    let moved: AutoGroupBookUi | undefined = undefined;
-    this.aiGroups = this.aiGroups.map((group: AutoGroupGroupUi): AutoGroupGroupUi => {
-      const hit = group.books.find((book: AutoGroupBookUi) => book.bookUrl === bookUrl);
-      if (hit === undefined) { return group; }
-      moved = hit;
-      return {
-        key: group.key,
-        name: group.name,
-        description: group.description,
-        reuseExisting: group.reuseExisting,
-        books: group.books.filter((book: AutoGroupBookUi) => book.bookUrl !== bookUrl)
-      };
-    });
-    if (moved === undefined) { return; }
-    const target = moved as AutoGroupBookUi;
-    this.aiIgnoredBooks = this.aiIgnoredBooks.concat([{
-      bookUrl: target.bookUrl,
-      name: target.name,
-      author: target.author,
-      reason: '手动不处理'
-    }]);
+    const model = this.aiModel;
+    if (model !== undefined) { model.ignoreBook(bookUrl); }
   }
 
   /** 方案里已分配的书本数。 */
@@ -2416,74 +2331,15 @@ export struct BookshelfPage {
 
   /** 确认执行：新建缺失的分组，再按组批量写书的 groupNames。 */
   private async aiConfirmApply(): Promise<void> {
-    this.aiPhase = 'Applying';
-    try {
-      const existingNames: string[] = this.getUserGroups().map((group: BookGroup) => group.groupName);
-      let created = 0;
-      let reused = 0;
-      for (let index = 0; index < this.aiGroups.length; index++) {
-        const group = this.aiGroups[index];
-        if (existingNames.indexOf(group.name) >= 0) {
-          reused += 1;
-          continue;
-        }
-        const draft: BookGroupDraft = {
-          groupName: group.name,
-          enableRefresh: true,
-          bookSort: -1,
-          isPrivate: false
-        };
-        await this.onAddGroupDraft(draft);
-        created += 1;
-      }
-      const byId: Map<string, Book> = new Map<string, Book>();
-      this.books.forEach((book: Book) => { byId.set(book.id, book); });
-      let updated = 0;
-      for (let index = 0; index < this.aiGroups.length; index++) {
-        const group = this.aiGroups[index];
-        const keys: string[] = [];
-        group.books.forEach((item: AutoGroupBookUi) => {
-          const book = byId.get(item.bookUrl);
-          if (book !== undefined) { keys.push(this.bookKey(book)); }
-        });
-        if (keys.length === 0) { continue; }
-        if (this.aiIncrementalOnly) {
-          // 增量：追加到已有分组，不清空原有归属。
-          const merged: string[] = [];
-          group.books.forEach((item: AutoGroupBookUi) => {
-            item.currentGroupNames.forEach((name: string) => {
-              if (merged.indexOf(name) < 0) { merged.push(name); }
-            });
-          });
-          if (merged.indexOf(group.name) < 0) { merged.push(group.name); }
-          await this.onSetBooksGroupsByNames(keys, merged);
-        } else {
-          await this.onSetBooksGroupsByNames(keys, [group.name]);
-        }
-        updated += keys.length;
-      }
-      this.aiApplyResult = {
-        createdGroupCount: created,
-        reusedGroupCount: reused,
-        updatedBookCount: updated,
-        ignoredBookCount: this.aiIgnoredBooks.length
-      };
-      this.aiPhase = 'Result';
-      this.onUnavailableAction(Strings.get('ai_auto_group_completed'));
-    } catch (error) {
-      this.aiErrorText = Strings.get('ai_auto_group_error_unexpected');
-      this.aiPhase = 'Error';
-    }
+    const model = this.aiModel;
+    if (model === undefined) { return; }
+    await model.confirmApply();
   }
 
   /** 结果页「重新分析」回到预检。 */
   private aiRestart(): void {
-    this.aiGroups = [];
-    this.aiIgnoredBooks = [];
-    this.aiApplyResult = undefined;
-    this.aiErrorText = '';
-    this.aiRevisionInstruction = '';
-    this.aiPhase = 'Preflight';
+    const model = this.aiModel;
+    if (model !== undefined) { model.restart(); }
   }
 
   /** 打开独立标签规则面板；rule 为空表示新建（对应上游 editingTagRule = null）。 */
@@ -2595,7 +2451,7 @@ export struct BookshelfPage {
             })
         } else if (this.aiPhase === 'Result') {
           Text('关闭').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(8)
-            .onClick(() => { this.showAiAutoGroup = false; })
+            .onClick(() => { this.aiModel?.closeSession(); })
         }
       }.width('100%').padding({ left: 12, right: 12, top: 14, bottom: 10 })
 
@@ -2632,10 +2488,7 @@ export struct BookshelfPage {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
           .padding({ left: 16, right: 16, top: 8, bottom: 8 }).margin({ top: 16 })
           .borderRadius(12).backgroundColor('#22232A')
-          .onClick(() => {
-            this.aiPhase = 'Preflight';
-            this.onUnavailableAction(Strings.get('ai_auto_group_message_cancelled'));
-          })
+          .onClick(() => { this.aiModel?.cancelRunning(); })
       }
     }.width('100%').constraintSize({ minHeight: 180 }).justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
@@ -2662,13 +2515,13 @@ export struct BookshelfPage {
         // 三个开关，对应上游 SplicedColumnGroup 里的三个 SwitchSettingItem。
         Column() {
           this.AiAutoGroupSwitch(Strings.get('ai_auto_group_incremental'), Strings.get('ai_auto_group_incremental_desc'),
-            this.aiIncrementalOnly, (value: boolean) => { this.aiIncrementalOnly = value; })
+            this.aiIncrementalOnly, (value: boolean) => { this.aiModel?.setIncrementalOnly(value); })
           Divider().strokeWidth(0.5).color('#2A2B33')
           this.AiAutoGroupSwitch(Strings.get('ai_auto_group_include_intro'), '开启后会把书籍简介作为分组参考。本地引擎按分类与标签判定，该开关仅记录选择。',
-            this.aiIncludeBookIntro, (value: boolean) => { this.aiIncludeBookIntro = value; })
+            this.aiIncludeBookIntro, (value: boolean) => { this.aiModel?.setIncludeBookIntro(value); })
           Divider().strokeWidth(0.5).color('#2A2B33')
           this.AiAutoGroupSwitch(Strings.get('ai_auto_group_deep_thinking'), '可提升分类信息不明确时的分组质量，但会显著增加处理时间。',
-            this.aiDeepThinking, (value: boolean) => { this.aiDeepThinking = value; })
+            this.aiDeepThinking, (value: boolean) => { this.aiModel?.setDeepThinking(value); })
         }.width('100%').backgroundColor(this.themeColorOnSheetContent).borderRadius(12)
 
         // 补充要求。
@@ -2682,7 +2535,7 @@ export struct BookshelfPage {
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
             .placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeColorOnSheetContent).borderRadius(9).padding(10)
-            .onChange((value: string) => { this.aiGroupingInstruction = value; })
+            .onChange((value: string) => { this.aiModel?.setGroupingInstruction(value); })
         }.width('100%').alignItems(HorizontalAlign.Start)
 
         if (this.aiErrorText.length > 0) {
@@ -2695,7 +2548,7 @@ export struct BookshelfPage {
 
         Row() {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
-            .onClick(() => { this.showAiAutoGroup = false; })
+            .onClick(() => { this.aiModel?.closeSession(); })
           Blank()
           Text(Strings.get('ai_auto_group_start')).fontSize(LABEL_LARGE)
             .fontColor(this.aiCandidateCount() > 0 ? '#B9C8FF' : this.themeColorTextTertiary).padding(10)
@@ -2746,7 +2599,7 @@ export struct BookshelfPage {
             .fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
             .placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeColorSurfaceContainer).borderRadius(9).padding(10)
-            .onChange((value: string) => { this.aiRevisionInstruction = value; })
+            .onChange((value: string) => { this.aiModel?.setRevisionInstruction(value); })
           Row({ space: 8 }) {
             Text(Strings.get('ai_auto_group_readjust')).fontSize(LABEL_LARGE)
               .fontColor(this.aiRevisionInstruction.trim().length > 0 ? '#B9C8FF' : this.themeColorTextTertiary)
@@ -2767,7 +2620,7 @@ export struct BookshelfPage {
             .layoutWeight(1).height(44).fontSize(TITLE_SMALL).fontColor(this.themeColorTextPrimary)
             .placeholderColor(this.themeColorTextTertiary)
             .backgroundColor(this.themeColorOnSheetContent).borderRadius(9)
-            .onChange((value: string) => { this.aiNewGroupName = value; })
+            .onChange((value: string) => { this.aiModel?.setNewGroupName(value); })
           Row() {
             AppGlyph({ name: 'add', glyphSize: 18, tint: '#1A1B21' })
           }.width(44).height(44).borderRadius(12).backgroundColor('#B9C8FF')
@@ -2875,7 +2728,7 @@ export struct BookshelfPage {
           .onClick(() => { this.aiRestart(); })
         Blank()
         Text('完成').fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(10)
-          .onClick(() => { this.showAiAutoGroup = false; })
+          .onClick(() => { this.aiModel?.closeSession(); })
       }.width('100%').padding({ left: 16, right: 16 })
       Blank()
     }.width('100%').padding({ left: 16, right: 16, top: 4 }).layoutWeight(1)
@@ -2895,7 +2748,7 @@ export struct BookshelfPage {
 
       Row() {
         Text('关闭').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).padding(10)
-          .onClick(() => { this.showAiAutoGroup = false; })
+          .onClick(() => { this.aiModel?.closeSession(); })
         Blank()
         Text(Strings.get('ai_auto_group_reanalyze')).fontSize(LABEL_LARGE).fontColor('#B9C8FF').padding(10)
           .onClick(() => { this.aiRestart(); })
@@ -5169,7 +5022,7 @@ export struct BookshelfPage {
     }.width('100%').height('100%').backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#000000' : this.themeColorSurfacePrimary))
       .bindSheet(this.showGroupManager || this.showLayoutSheet || this.showLogSheet || this.showTagColorPage || this.showMoveGroupSheet || this.showTagRuleEdit || this.showAiAutoGroup || this.showImportSheet || this.showExportSheet, this.ShelfSheetContent(), {
         height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => { this.layoutMenuOpenKey = ''; this.showMoveGroupSheet = false; this.showGroupManager = false; this.showLayoutSheet = false; this.showLogSheet = false; this.showTagColorPage = false; this.showTagColorPicker = false; this.showRulePasteAuthorization = false; this.showTagRuleEdit = false; this.tagRuleMenuVisible = false; this.showRulePasteAuthorization = false; this.showAiAutoGroup = false; this.aiMoveMenuKey = ''; this.showGroupEditor = false; this.showImportSheet = false; this.showExportSheet = false; }
+        onDisappear: () => { this.layoutMenuOpenKey = ''; this.showMoveGroupSheet = false; this.showGroupManager = false; this.showLayoutSheet = false; this.showLogSheet = false; this.showTagColorPage = false; this.showTagColorPicker = false; this.showRulePasteAuthorization = false; this.showTagRuleEdit = false; this.tagRuleMenuVisible = false; this.showRulePasteAuthorization = false; this.aiModel?.closeSession(); this.aiModel?.update({ aiMoveMenuKey: '' }); this.showGroupEditor = false; this.showImportSheet = false; this.showExportSheet = false; }
       })
 
       // 全屏加载态（:156）。上游 BookshelfScreen.kt:1575-1602 是一层不可取消的 Dialog，
