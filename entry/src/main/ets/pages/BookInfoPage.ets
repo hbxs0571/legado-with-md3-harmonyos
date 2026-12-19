@@ -1,28 +1,25 @@
 import { DURATION_FADE } from '../components/UiTokens';
-import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { fileIo } from '@kit.CoreFileKit';
 import { Book, BookMediaType, bookCoverColor, displayCoverOf, displayIntroOf, bookHasType,
   BOOK_TYPE_AUDIO, BOOK_TYPE_IMAGE, BOOK_TYPE_TEXT, BOOK_TYPE_WEB_FILE } from '../model/Book';
 import { BookGroup } from '../model/BookGroup';
-import { BookGroupDraft } from '../model/BookGroup';
+
 // H-5（BOOKSHELF.md L340）：分组多选面板，对齐上游 `ui/book/info/BookInfoSheets.kt:108-178 GroupSelectSheet`。
 import { GroupSelectSheet } from '../components/booksource/GroupSelectSheet';
-import { BookRepository } from '../data/repository/BookRepository';
-import { BookSourceRepository } from '../data/repository/BookSourceRepository';
-import { CacheManager } from '../data/repository/CacheManager';
-import { BookSource } from '../model/BookSource';
+
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { BookCover } from '../components/BookCover';
 import { BookInfoBackdropStyle, resolveBookInfoBackdropStyleFor } from '../data/model/BookInfoBackdropStyle';
 import { cardRadiusOf } from '../data/model/ThemeCardStyle';
 import { realAuthorOf } from '../data/repository/BookExportSettings';
-import { ImageSeedColorExtractor } from '../data/model/ImageSeedColorExtractor';
+
 import { lerpHexColor, withAlphaHex } from '../data/model/ColorLerp';
 import { ProgressiveBackdrop } from '../components/ProgressiveBackdrop';
-import { CoverAlbumRepository } from '../data/repository/CoverAlbumRepository';
+
 import { CoverSettings, DEFAULT_COVER_SETTINGS } from '../data/repository/CoverSettingsRepository';
 import { BookReadRecordDay, BookReadRecordPanel, BookReadRecordSession } from '../model/ReadRecord';
 import { RelatedBooksBanner } from '../components/RelatedBooksBanner';
-import { RelatedBooksModule, RelatedBooksService } from '../bookSource/RelatedBooksService';
+import { RelatedBooksModule } from '../bookSource/RelatedBooksService';
 import { SearchBookItem } from '../bookSource/SourceModels';
 // H2-1：换封面面板走公共组件，与编辑页共用同一份实现
 // （上游 `BookInfoScreen.kt:524` 与 `BookInfoEditScreen.kt:150` 调的是同一个 `ChangeCoverSheet`）。
@@ -37,51 +34,43 @@ import {
 // H2-6/H2-7/H2-8：网页书的下载文件清单与后缀三判据（对齐上游 `BookInfoWebFile`）。
 import { BookInfoWebFile, WebFileCoordinator } from '../bookSource/WebFileCoordinator';
 // H2-8：压缩包条目列举与按条目导入。
-import { ArchiveImporter } from '../data/repository/ArchiveImporter';
+
 // H3-2：「打开方式」把下载下来的文件交给外部应用。
-import { WantLauncher } from '../lib/WantLauncher';
-import { BookSourceCallback, BookSourceButtonOutcome, CALLBACK_EVENT_CLICK_CUSTOM_BUTTON,
-  CALLBACK_EVENT_CLICK_AUTHOR, CALLBACK_EVENT_LONG_CLICK_AUTHOR,
-  CALLBACK_EVENT_CLICK_BOOK_NAME, CALLBACK_EVENT_LONG_CLICK_BOOK_NAME,
-  CALLBACK_EVENT_CLICK_SHARE_BOOK, CALLBACK_EVENT_CLICK_CLEAR_CACHE,
-  CALLBACK_EVENT_CLICK_COPY_BOOK_URL, CALLBACK_EVENT_CLICK_COPY_TOC_URL } from '../bookSource/BookSourceCallback';
-import { sharePlainText } from '../lib/SystemShare';
-import { BUILTIN_DEFAULT_COVER } from '../data/repository/CoverAlbumRepository';
+
+import { BookSourceButtonOutcome } from '../bookSource/BookSourceCallback';
+
 import { HighlightTagRule } from '../model/HighlightTagRule';
-import { HighlightedTag, matchHighlightTags } from '../data/model/HighlightTagMatcher';
-import { pasteboard } from '@kit.BasicServicesKit';
+import { HighlightedTag } from '../data/model/HighlightTagMatcher';
+
 // KI-REL8：详情页私密锁。复用书架那套 PrivateAccessRepository 判定与密码/生物解锁，
 // 对齐上游 BookInfoViewModel/BookInfoScreen 的 privateLocked 整页脱敏。
 import { AppAlertDialog } from '../components/AppAlertDialog';
 import { DialogTextInput } from '../components/DialogInputs';
 import { LocalBookRestorePlanner } from '../data/model/LocalBookRestorePlanner';
-import {
-  PRIVATE_UNLOCK_EVERY_TIME, PrivateBiometricStatus,
-  isPrivateBook, requiresPrivateUnlock
-} from '../data/repository/PrivateAccessRepository';
+import { PRIVATE_UNLOCK_EVERY_TIME, isPrivateBook, requiresPrivateUnlock } from '../data/repository/PrivateAccessRepository';
 // H3-4：保存封面到相册（image 转码 + photoAccessHelper 写入）。
 import image from '@ohos.multimedia.image';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 // H3-4：网络封面要先下到 cacheDir 才能交给 image.createImageSource。
 import { HttpClient } from '../net/HttpClient';
-import { common, Want } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import {
   TopBarButton, TopBarBackButton, topBarButtonSize, topBarActionSpacing,
   TOP_BAR_SIDE_PADDING, TOP_BAR_ACTIONS_END
 } from '../components/TopBar';
 import { UiMenuItem, UiMenuPanel } from '../components/UiMenu';
 import { AppLog, AppLogEntry } from '../lib/AppLog';
-import {
-  BookKnowledgeRepository, BookCharacterEvent, BookCharacterProfile, BookKnowledgeEntry,
-  BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING
-} from '../data/repository/BookKnowledgeRepository';
-import { WebDavSync } from '../lib/WebDavSync';
+import { BookCharacterEvent, BookCharacterProfile, BookKnowledgeEntry, BK_ROLE_MALE_LEAD, BK_ROLE_FEMALE_LEAD, BK_ROLE_MALE_SUPPORTING, BK_ROLE_FEMALE_SUPPORTING } from '../data/repository/BookKnowledgeRepository';
+
 import { RichIntro } from '../components/RichIntro';
-import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
+import { BODY_LARGE, BODY_MEDIUM, BODY_SMALL, BODY_SMALL_LINE_HEIGHT, HEADLINE_LARGE, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_SMALL, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_LINE_HEIGHT } from '../components/typography/TypographyTokens';
 import { appContainer } from '../di/AppContainer';
 import { Strings } from '../lib/Strings';
 import { EffectScope } from '../lib/Effect';
 import { UiStateStore, UiStateValue } from '../lib/UiStateStore';
+// 阶段B 状态容器：48 个业务 @State 与业务方法下沉到 VM；页面保留镜像 @State（只读），
+// 由 bindStateSink 整份回推，写操作统一走 vm.update / vm 的业务方法。
+import { BookInfoViewModel, BookInfoSnapshot, BookInfoHost } from '../viewmodel/BookInfoViewModel';
 
 /** 溢出菜单面板宽度。上游宽度由内容驱动，本地给固定宽并让长文案省略。 */
 const OVERFLOW_MENU_WIDTH: number = 220;
@@ -433,22 +422,179 @@ export struct BookInfoPage {
   /** I-2：四个入口按钮打开知识库面板，tab 决定落在哪个面板。 */
   private infoScroller: Scroller = new Scroller();
 
+  // ---- 阶段B 状态容器：业务状态与业务方法的唯一权威 ----
+  // 页面保留同名镜像 @State 供 build 读取（保证响应式依赖），写入统一经 vm.update →
+  // bindStateSink → applySnapshot 回填；宿主动作/页面输入经 BookInfoHost getter 实时读。
+  private vm: BookInfoViewModel = new BookInfoViewModel();
+
+  /**
+   * VM 整份回推 → 页面镜像 @State（对齐 ChangeSourcePage/CatalogPage.applySnapshot）。
+   *
+   * 对象/数组字段先比引用再赋值：`bindPopup.onStateChange` 在弹层挂载/卸载的渲染期
+   * 同步回调 `vm.update({ overflowVisible })` → publish → 本方法；整份无条件赋值会让
+   * 9 个对象/数组 @State 在 build 期被改写，触发 ArkUI「State variable has changed
+   * during render」应用错误（19:19:09 hilog 实证）。引用没变就不写，既避开该错误也
+   * 省掉无谓刷新。
+   */
+  private applySnapshot(s: BookInfoSnapshot): void {
+    this.privatePasswordInput = s.privatePasswordInput;
+    this.privatePasswordError = s.privatePasswordError;
+    this.awaitingShelfAddition = s.awaitingShelfAddition;
+    this.showShelfRemoveHint = s.showShelfRemoveHint;
+    this.showLongPressGroupHint = s.showLongPressGroupHint;
+    this.conflictSheetVisible = s.conflictSheetVisible;
+    this.groupSheetVisible = s.groupSheetVisible;
+    this.fileSizeLabel = s.fileSizeLabel;
+    this.collapsedHeader = s.collapsedHeader;
+    this.backdropOpacity = s.backdropOpacity;
+    this.coverSeedColor = s.coverSeedColor;
+    this.readRecordPanelVisible = s.readRecordPanelVisible;
+    if (this.readRecordPanel !== s.readRecordPanel) { this.readRecordPanel = s.readRecordPanel; }
+    this.titleExpanded = s.titleExpanded;
+    if (this.highlightedTags !== s.highlightedTags) { this.highlightedTags = s.highlightedTags; }
+    this.overflowVisible = s.overflowVisible;
+    this.deleteSheetVisible = s.deleteSheetVisible;
+    this.deleteSourceChecked = s.deleteSourceChecked;
+    this.photoPreviewVisible = s.photoPreviewVisible;
+    this.coverSheetVisible = s.coverSheetVisible;
+    if (this.changeCoverState !== s.changeCoverState) { this.changeCoverState = s.changeCoverState; }
+    this.isBusy = s.isBusy;
+    this.remarkDialogVisible = s.remarkDialogVisible;
+    this.remarkDraft = s.remarkDraft;
+    this.photoPreviewFailed = s.photoPreviewFailed;
+    this.logSheetVisible = s.logSheetVisible;
+    if (this.logEntries !== s.logEntries) { this.logEntries = s.logEntries; }
+    this.logDetailText = s.logDetailText;
+    this.deleteShowCopiesList = s.deleteShowCopiesList;
+    this.variableSheetVisible = s.variableSheetVisible;
+    this.variableSheetTitle = s.variableSheetTitle;
+    this.variableSheetKey = s.variableSheetKey;
+    this.variableDraft = s.variableDraft;
+    this.variableComment = s.variableComment;
+    this.webFileSheetVisible = s.webFileSheetVisible;
+    this.webFileSheetTitle = s.webFileSheetTitle;
+    if (this.webFileCandidates !== s.webFileCandidates) { this.webFileCandidates = s.webFileCandidates; }
+    this.webFileOpenAfterImport = s.webFileOpenAfterImport;
+    this.webFileLoading = s.webFileLoading;
+    this.webFileArchiveUri = s.webFileArchiveUri;
+    this.unsupportedVisible = s.unsupportedVisible;
+    this.unsupportedFileName = s.unsupportedFileName;
+    this.unsupportedOpenAfterImport = s.unsupportedOpenAfterImport;
+    this.unsupportedFileUrl = s.unsupportedFileUrl;
+    if (this.relatedBooks !== s.relatedBooks) { this.relatedBooks = s.relatedBooks; }
+    if (this.characters !== s.characters) { this.characters = s.characters; }
+    if (this.knowledgeEntries !== s.knowledgeEntries) { this.knowledgeEntries = s.knowledgeEntries; }
+    if (this.recentEvents !== s.recentEvents) { this.recentEvents = s.recentEvents; }
+  }
+
+  /** 构造 VM 宿主：页面输入 getter + 40+ 回调转发 + 需要 ArkUI 能力的 UI 动作。 */
+  private buildHost(): BookInfoHost {
+    const page = this;
+    return {
+      getContext: (): common.UIAbilityContext | undefined =>
+        page.getUIContext().getHostContext() as common.UIAbilityContext | undefined,
+      onUnavailableAction: (message: string): void => { page.onUnavailableAction(message); },
+      onReadUiState: (key: string, defaultValue: boolean): boolean =>
+        UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, key, defaultValue),
+      onWriteUiState: (values: Map<string, UiStateValue>): void => {
+        void UiStateStore.commit(page.getUIContext().getHostContext() as Context,
+          BOOK_INFO_UI_NAMESPACE, values);
+      },
+      getBook: (): Book => page.book,
+      getGroups: (): BookGroup[] => page.groups,
+      getBooks: (): Book[] => page.books,
+      getShelfConflictCandidates: (): Book[] => page.shelfConflictCandidates,
+      getBookSourceUrl: (): string => page.bookSourceUrl,
+      getBookSourceName: (): string => page.bookSourceName,
+      getDeleteAlertEnabled: (): boolean => page.deleteAlertEnabled,
+      getRelatedBooksAuthorFallback: (): boolean => page.relatedBooksAuthorFallback,
+      getFollowCoverColor: (): boolean => page.followCoverColor,
+      getNetworkCoverBackground: (): string => page.networkCoverBackground,
+      getDefaultCoverBackground: (): string => page.defaultCoverBackground,
+      getCoverSettings: (): CoverSettings => page.coverSettings,
+      getIsNight: (): boolean => page.isNight,
+      getHighlightTagRules: (): HighlightTagRule[] => page.highlightTagRules,
+      getThemeSecondaryContainer: (): string => page.themeColorSecondaryContainer,
+      getThemeAppBackground: (): string => page.themeAppBackground,
+      getThemePureBlack: (): boolean => page.themePureBlack,
+      getThemeSurfacePrimary: (): string => page.themeColorSurfacePrimary,
+      getPrivateEnabled: (): boolean => page.privateEnabled,
+      getPrivateVerifyOnOpenBook: (): boolean => page.privateVerifyOnOpenBook,
+      getPrivateUnlocked: (): boolean => page.privateUnlocked,
+      getPrivateGrantedBookKeys: (): string[] => page.privateGrantedBookKeys,
+      getPrivateGrantedGroupIds: (): number[] => page.privateGrantedGroupIds,
+      getPrivateHasPassword: (): boolean => page.privateHasPassword,
+      onOpenPrivatePasswordDialog: (): void => { page.openPrivatePasswordDialog(); },
+      onClosePrivatePasswordDialog: (): void => { page.closePrivatePasswordDialog(); },
+      onOpenRelatedBook: (item: SearchBookItem): void => { page.onOpenRelatedBook(item); },
+      onOpenRelatedBooksMore: (title: string, sourceUrl: string, exploreUrl: string): void => {
+        page.onOpenRelatedBooksMore(title, sourceUrl, exploreUrl);
+      },
+      onBack: (): void => { page.onBack(); },
+      onOpenEditPage: (): void => { page.onOpenEditPage(); },
+      onRead: (): void => { page.onRead(); },
+      onOpenCatalog: (): void => { page.onOpenCatalog(); },
+      onOpenChangeSource: (): void => { page.onOpenChangeSource(); },
+      onOpenReadRecords: (): void => { page.onOpenReadRecords(); },
+      onLoadBookReadRecord: (book: Book): Promise<BookReadRecordPanel> => page.onLoadBookReadRecord(book),
+      onToggleDisableReadRecord: (book: Book, disabled: boolean): void => {
+        page.onToggleDisableReadRecord(book, disabled);
+      },
+      onRemoveFromShelf: (deleteSource: boolean): void => { page.onRemoveFromShelf(deleteSource); },
+      onTopBook: (): void => { page.onTopBook(); },
+      onRefreshBookInfo: (book: Book): Promise<boolean> => page.onRefreshBookInfo(book),
+      onToggleDeleteAlert: (): void => { page.onToggleDeleteAlert(); },
+      onSearchKeyword: (keyword: string): void => { page.onSearchKeyword(keyword); },
+      onSetPrivate: (book: Book, isPrivate: boolean): void => { page.onSetPrivate(book, isPrivate); },
+      onChooseCover: (): void => { page.onChooseCover(); },
+      onSelectCoverUrl: (coverUrl: string): void => { page.onSelectCoverUrl(coverUrl); },
+      onImportWebFile: (uri: string, openAfterImport: boolean): Promise<void> =>
+        page.onImportWebFile(uri, openAfterImport),
+      onImportWebArchiveEntries: (archiveUri: string, entryNames: string[], openAfterImport: boolean): Promise<void> =>
+        page.onImportWebArchiveEntries(archiveUri, entryNames, openAfterImport),
+      onRestoreCover: (): void => { page.onRestoreCover(); },
+      onSaveMetadata: (title: string, author: string, category: string, description: string,
+        remark: string, customTag: string, groupNames: string[], bookType: BookMediaType,
+        fixedType: boolean): Promise<boolean> =>
+        page.onSaveMetadata(title, author, category, description, remark, customTag,
+          groupNames, bookType, fixedType),
+      onOpenCharacterList: (): void => { page.onOpenCharacterList(); },
+      onOpenCharacterNetwork: (): void => { page.onOpenCharacterNetwork(); },
+      onOpenKnowledgeList: (): void => { page.onOpenKnowledgeList(); },
+      onOpenEventList: (): void => { page.onOpenEventList(); },
+      onOpenCharacterDetail: (characterId: string): void => { page.onOpenCharacterDetail(characterId); },
+      onOpenSourceLogin: (sourceUrl: string): void => { page.onOpenSourceLogin(sourceUrl); },
+      onOpenSourceEdit: (sourceUrl: string): void => { page.onOpenSourceEdit(sourceUrl); },
+      onToggleCanUpdate: (canUpdate: boolean): void => { page.onToggleCanUpdate(canUpdate); },
+      onBookVariableSaved: (variable: string): void => { page.onBookVariableSaved(variable); },
+      onToggleSplitLongChapter: (): void => { page.onToggleSplitLongChapter(); },
+      onAddToShelf: (): void => { page.onAddToShelf(); },
+      onResolveShelfConflict: (existingId: string, mode: string): void => {
+        page.onResolveShelfConflict(existingId, mode);
+      },
+      onSetBooksGroup: (bookKeys: string[], groupName: string): void => {
+        page.onSetBooksGroup(bookKeys, groupName);
+      },
+      onSetBooksGroups: (bookKeys: string[], groupNames: string[]): void => {
+        page.onSetBooksGroups(bookKeys, groupNames);
+      },
+      onReloadGroups: (): void => { page.onReloadGroups(); },
+      onSyncFromRemote: (book: Book): void => { page.onSyncFromRemote(book); },
+      onBookUploaded: (remoteOrigin: string): void => { page.onBookUploaded(remoteOrigin); },
+      onOpenShelfDuplicate: (bookKey: string): void => { page.onOpenShelfDuplicate(bookKey); },
+    };
+  }
+
   aboutToAppear(): void {
     // 批11e：上游 `BookInfoScreen.kt:1293` 书名展开、`:1400-1402` 入架引导三标志都是
     // `rememberSaveable`，进程回收后返回时要活下来。必须在 `onDidBuild` 之前读——
     // `onDidBuild` 里的 `shelfHint` 副作用会依据 `awaitingShelfAddition` 决定要不要播引导。
     UiStateStore.open(this.getUIContext().getHostContext() as Context);
-    this.titleExpanded = UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'titleExpanded', false);
-    this.awaitingShelfAddition =
-      UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'awaitingShelfAddition', false);
-    this.showShelfRemoveHint = UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'showShelfRemoveHint', false);
-    this.showLongPressGroupHint =
-      UiStateStore.getBoolean(BOOK_INFO_UI_NAMESPACE, 'showLongPressGroupHint', false);
-    this.loadFileSize();
-    this.loadCoverSeedColor();
-    this.refreshHighlightedTags();
-    this.scheduleRelatedBooksLoad();
-    this.scheduleKnowledgeLoad();
+    // 阶段B：先绑定 host 与状态 sink（bindStateSink 绑定即回推一次，灌满镜像），
+    // 再由 VM.attach() 读四条 rememberSaveable 并触发首屏派生与异步加载。
+    this.vm.bindHost(this.buildHost());
+    this.vm.bindStateSink((s: BookInfoSnapshot): void => { this.applySnapshot(s); });
+    this.vm.attach();
     this.bindChangeCoverModel();
   }
 
@@ -468,28 +614,17 @@ export struct BookInfoPage {
     // KI-REL8：上游 BookInfoViewModel.kt:376-389 对私密书在 privateLocked 真正为 true 后
     // 自动申请一次验证（first{privateLocked}）。key 带上 locked 态，等设置就绪再触发；
     // autoUnlockBookKey 保证同一本书只弹一次，取消后停在脱敏页由「验证」按钮重试。
-    this.effects.declare('privateUnlock', [this.book.id, this.isBookLocked()], () => {
-      if (this.isBookLocked() && this.autoUnlockBookKey !== this.book.id) {
-        this.autoUnlockBookKey = this.book.id;
-        this.requestPrivateUnlock();
-      }
+    this.effects.declare('privateUnlock', [this.book.id, this.vm.isBookLocked()], () => {
+      this.vm.runAutoUnlockCheck(this.book.id);
       return undefined;
     });
     this.effects.declare('shelfHint', [this.book.notShelf !== true], () => {
       const nowOnShelf: boolean = this.book.notShelf !== true;
-      if (this.awaitingShelfAddition && nowOnShelf) {
-        this.awaitingShelfAddition = false;
-        this.runShelfHintSequence();
-        return () => {
-          this.cancelShelfHintSequence();
-        };
-      }
-      if (!nowOnShelf) {
-        this.awaitingShelfAddition = false;
-        this.showShelfRemoveHint = false;
-        this.showLongPressGroupHint = false;
-      }
-      return undefined;
+      this.vm.runShelfHintEffect(nowOnShelf);
+      // 只有真正播了引导才需要 cleanup；这里统一返回 cleanup（幂等，未启动时无副作用）。
+      return () => {
+        this.vm.cancelShelfHintSequence();
+      };
     });
     this.effects.sync();
   }
@@ -503,16 +638,11 @@ export struct BookInfoPage {
    */
   aboutToDisappear(): void {
     // 批11e：与 `aboutToAppear` 的读取成对，写回四条 `rememberSaveable` 的界面态。
-    const values = new Map<string, UiStateValue>();
-    values.set('titleExpanded', this.titleExpanded);
-    values.set('awaitingShelfAddition', this.awaitingShelfAddition);
-    values.set('showShelfRemoveHint', this.showShelfRemoveHint);
-    values.set('showLongPressGroupHint', this.showLongPressGroupHint);
-    void UiStateStore.commit(this.getUIContext().getHostContext() as Context, BOOK_INFO_UI_NAMESPACE, values);
+    // 阶段B：由 VM.detach() 写回并作废定时器，再由 dispose() 断 sink/host。
+    this.vm.detach();
     this.effects.dispose();
-    this.cancelShelfHintSequence();
-    this.cancelRelatedBooksLoad();
     this.closePrivatePasswordDialog();
+    this.vm.dispose();
   }
 
   // ===== KI-REL8：详情页私密锁（对齐上游 BookInfoViewModel/BookInfoScreen 的 privateLocked）=====
@@ -558,60 +688,17 @@ export struct BookInfoPage {
     return requiresPrivateUnlock(this.bookKeyOf(this.book), this.privateGroupIdOf(this.book));
   }
 
-  /** 能弹系统生物验证框（上游 PrivateAccess.kt:70-72 canUseBiometricShortcut）。 */
-  private canUseBiometricShortcut(): boolean {
-    return appContainer().privateAccess.isBiometricEnabled() &&
-      appContainer().privateAccess.detectBiometricStatus() === PrivateBiometricStatus.AVAILABLE;
-  }
-
-  /** 解锁成功统一收尾：按有效期授权并清空挂起目标（密码与生物两条路共用）。 */
-  private completeUnlock(): void {
-    if (appContainer().privateAccess.get().unlockScope === PRIVATE_UNLOCK_EVERY_TIME) {
-      appContainer().privateAccess.grant(this.pendingUnlockBookKey, this.pendingUnlockGroupId);
-    } else {
-      appContainer().privateAccess.unlock();
-    }
-    this.closePrivatePasswordDialog();
-    this.pendingUnlockGroupId = 0;
-    this.pendingUnlockBookKey = '';
-  }
-
   /**
-   * 请求解锁，与上游 BookInfoViewModel.requestPrivateUnlock（:249-263）同一降级顺序：
-   * 已经解锁直接放行 → 没设密码引导去设置 → 能生物先弹生物（失败回落密码）→ 密码框。
+   * 请求解锁：降级顺序（已解锁放行 → 引导设密码 → 生物 → 密码框）已下沉到 VM，
+   * 生物/密码成功后关框经 host.onClosePrivatePasswordDialog 回到本页。
    */
   private requestPrivateUnlock(): void {
-    if (!this.isBookLocked()) { return; }
-    if (!this.privateHasPassword) {
-      this.onUnavailableAction('请先到「我的 → 设置 → 隐私设置」设置本地密码');
-      return;
-    }
-    this.pendingUnlockGroupId = this.privateGroupIdOf(this.book);
-    this.pendingUnlockBookKey = this.bookKeyOf(this.book);
-    this.privatePasswordInput = '';
-    this.privatePasswordError = '';
-    if (this.canUseBiometricShortcut()) {
-      appContainer().privateAccess.authenticateBiometric(
-        () => { this.completeUnlock(); },
-        (_message: string) => { this.openPrivatePasswordDialog(); }
-      );
-      return;
-    }
-    this.openPrivatePasswordDialog();
+    this.vm.requestPrivateUnlock();
   }
 
   /** 校验密码；成功后按有效期授权并关框（上游 submitPrivatePassword）。 */
   private async submitPrivatePassword(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const ok = await appContainer().privateAccess.verifyPassword(context, this.privatePasswordInput);
-    if (!ok) {
-      // 失败只报「密码错误」，不区分「没设过」与「不对」（与书架同口径）。
-      this.closePrivatePasswordDialog();
-      this.onUnavailableAction(Strings.get('private_unlock_password_error'));
-      return;
-    }
-    this.completeUnlock();
+    await this.vm.submitPrivatePassword();
   }
 
   @Builder
@@ -628,14 +715,13 @@ export struct BookInfoPage {
         placeholder: Strings.get('private_unlock_password_title'),
         maxLines: 1,
         isPassword: true,
-        onValueChange: (value: string) => { this.privatePasswordInput = value; }
+        onValueChange: (value: string) => { this.vm.update({ privatePasswordInput: value }); }
       })
     }
   }
 
   private openPrivatePasswordDialog(): void {
-    this.privatePasswordInput = '';
-    this.privatePasswordError = '';
+    this.vm.update({ privatePasswordInput: '', privatePasswordError: '' });
     if (this.privatePasswordDialogId >= 0) { return; }
     this.privatePasswordDialogBuilder = (): void => { this.PrivatePasswordDialog(); };
     this.getUIContext().getPromptAction().openCustomDialog({
@@ -644,8 +730,7 @@ export struct BookInfoPage {
       alignment: DialogAlignment.Center,
       onWillDismiss: () => {
         this.privatePasswordDialogId = -1;
-        this.privatePasswordInput = '';
-        this.privatePasswordError = '';
+        this.vm.update({ privatePasswordInput: '', privatePasswordError: '' });
       }
     }).then((id: number) => {
       this.privatePasswordDialogId = id;
@@ -659,8 +744,7 @@ export struct BookInfoPage {
       this.getUIContext().getPromptAction().closeCustomDialog(this.privatePasswordDialogId);
       this.privatePasswordDialogId = -1;
     }
-    this.privatePasswordInput = '';
-    this.privatePasswordError = '';
+    this.vm.update({ privatePasswordInput: '', privatePasswordError: '' });
   }
 
   /** 上游 PrivateMaskLine（BookInfoScreen.kt:219-231）：圆角条，onSurface 12% 透明。 */
@@ -751,7 +835,7 @@ export struct BookInfoPage {
       return;
     }
     if (effect.kind === ChangeCoverEffectKind.Dismissed) {
-      this.coverSheetVisible = false;
+      this.vm.update({ coverSheetVisible: false });
       return;
     }
     // Failed：上游 `.catch { AppLog.put("封面换源搜索出错\n...") }` 不弹提示，
@@ -776,31 +860,7 @@ export struct BookInfoPage {
    * 否则会把新书的人物区覆盖成旧书数据。本地没有可取消的 Job，用发起时的 bookUrl 比对代替。
    */
   private scheduleKnowledgeLoad(): void {
-    const context = this.getUIContext().getHostContext();
-    const bookUrl = this.book.contentPath ?? '';
-    this.characters = [];
-    this.knowledgeEntries = [];
-    this.recentEvents = [];
-    if (context === undefined || bookUrl.length === 0) { return; }
-    const isCurrentBook = (): boolean => (this.book.contentPath ?? '') === bookUrl;
-    appContainer().bookKnowledge.getCharacterProfiles(context, bookUrl, 20)
-      .then((rows: BookCharacterProfile[]) => {
-        if (!isCurrentBook()) { return; }
-        this.characters = rows;
-      })
-      .catch(() => {});
-    appContainer().bookKnowledge.searchKnowledgeEntries(context, bookUrl, '', undefined, undefined, 20)
-      .then((rows: BookKnowledgeEntry[]) => {
-        if (!isCurrentBook()) { return; }
-        this.knowledgeEntries = rows;
-      })
-      .catch(() => {});
-    appContainer().bookKnowledge.getCharacterEvents(context, bookUrl, undefined, undefined, 20)
-      .then((rows: BookCharacterEvent[]) => {
-        if (!isCurrentBook()) { return; }
-        this.recentEvents = rows;
-      })
-      .catch(() => {});
+    this.vm.scheduleKnowledgeLoad();
   }
 
   /**
@@ -814,38 +874,7 @@ export struct BookInfoPage {
    * 绕过下面的书名/作者守卫）。
    */
   private scheduleRelatedBooksLoad(): void {
-    this.cancelRelatedBooksLoad();
-    this.relatedBooks = [];
-    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
-    if (sourceUrl.length === 0) { return; }
-    const bookUrl = this.book.contentPath ?? '';
-    const title: string = this.book.title;
-    const author: string = this.book.author;
-    this.relatedBooksTimer = setTimeout(() => {
-      this.relatedBooksTimer = -1;
-      RelatedBooksService.load(
-        bookUrl,
-        title,
-        author,
-        sourceUrl,
-        this.relatedBooksAuthorFallback
-      ).then((modules: RelatedBooksModule[]) => {
-        // 上游 `isCurrentBookSource(book, source)` 守卫：过期结果直接丢弃。
-        if (this.book.title !== title || this.book.author !== author) { return; }
-        this.relatedBooks = modules;
-      }).catch((e: Error) => {
-        AppLog.put(`关联书籍加载失败 ${e.message}`);
-        if (this.book.title !== title || this.book.author !== author) { return; }
-        this.relatedBooks = [];
-      });
-    }, 350);
-  }
-
-  /** 取消未触发的关联书籍加载（key 变化或离开页面时调用）。 */
-  private cancelRelatedBooksLoad(): void {
-    if (this.relatedBooksTimer < 0) { return; }
-    clearTimeout(this.relatedBooksTimer);
-    this.relatedBooksTimer = -1;
+    this.vm.scheduleRelatedBooksLoad();
   }
 
   /**
@@ -900,25 +929,12 @@ export struct BookInfoPage {
    * 继续持有，重跑后按新 key 重新判断——这里保持同一语义。
    */
   private runShelfHintSequence(): void {
-    this.cancelShelfHintSequence();
-    this.showShelfRemoveHint = true;
-    this.shelfHintTimer = setTimeout(() => {
-      this.showShelfRemoveHint = false;
-      this.showLongPressGroupHint = true;
-      this.shelfHintTimer = setTimeout(() => {
-        this.showLongPressGroupHint = false;
-        this.shelfHintTimer = -1;
-      }, 1000);
-    }, 1000);
+    this.vm.runShelfHintSequence();
   }
 
   /** 取消入架引导（key 变化或离开页面时调用）。 */
   private cancelShelfHintSequence(): void {
-    if (this.shelfHintTimer < 0) {
-      return;
-    }
-    clearTimeout(this.shelfHintTimer);
-    this.shelfHintTimer = -1;
+    this.vm.cancelShelfHintSequence();
   }
 
   /**
@@ -929,8 +945,7 @@ export struct BookInfoPage {
    * scheduleRelatedBooksLoad，并用 `isCurrentBookSource` 丢弃过期结果。
    */
   private onBookPropChanged(): void {
-    this.scheduleRelatedBooksLoad();
-    this.scheduleKnowledgeLoad();
+    this.vm.onBookPropChanged();
   }
 
   /**
@@ -938,29 +953,12 @@ export struct BookInfoPage {
    * 没有就直接「放入书架」（对齐上游 `BookInfoViewModel.onShelfCardClick` 的分支顺序）。
    */
   private onShelfCardClick(): void {
-    if (this.inBookshelf()) {
-      this.requestRemoveFromShelf();
-      return;
-    }
-    // H2-7：网页书不在架时「放入书架」先摊开文件清单（上游 `onShelfClick` 的
-    // `else if (book.isWebFile) setSheet(WebFiles(openAfterImport = false))`）。
-    if (this.isWebFileBook()) {
-      this.openWebFileSheet(false);
-      return;
-    }
-    if (this.conflictCandidates().length > 0) {
-      this.conflictSheetVisible = true;
-      return;
-    }
-    this.awaitingShelfAddition = true;
-    this.onAddToShelf();
+    this.vm.onShelfCardClick();
   }
 
   /** 批8（:369）：冲突面板点「共存」或「迁移」，交给 Index 落库后关面板。 */
   private applyShelfConflictChoice(existingId: string, mode: string): void {
-    this.conflictSheetVisible = false;
-    this.awaitingShelfAddition = true;
-    this.onResolveShelfConflict(existingId, mode);
+    this.vm.applyShelfConflictChoice(existingId, mode);
   }
 
   /**
@@ -969,7 +967,7 @@ export struct BookInfoPage {
    * 否则会出现「标签行里还在、高亮区也有一份」的重复显示。
    */
   private refreshHighlightedTags(): void {
-    this.highlightedTags = matchHighlightTags(this.allKindLabels(), this.highlightTagRules);
+    this.vm.refreshHighlightedTags();
   }
 
   /**
@@ -1002,15 +1000,7 @@ export struct BookInfoPage {
    *   不是书籍自带的 `coverPath`；网络封面档才用 `book.coverPath`。
    */
   private loadCoverSeedColor(): void {
-    this.coverSeedColor = '';
-    const sourceUri = this.coverSourceUri();
-    if (sourceUri.length === 0) { return; }
-    if (!this.backdropStyle().showCover || !this.followCoverColor) { return; }
-    ImageSeedColorExtractor.extract(sourceUri).then((color: string) => {
-      this.coverSeedColor = color;
-    }).catch(() => {
-      this.coverSeedColor = '';
-    });
+    this.vm.loadCoverSeedColor();
   }
 
   /**
@@ -1101,75 +1091,17 @@ export struct BookInfoPage {
    * `BookSourceCallback.runIntroJs`（异步运行时，能拿到 java.showBrowser / copyText / open）。
    */
   private handleIntroButtonClick(name: string, click: string): void {
-    AppLog.put(`简介按钮：name=${name} click=${click}`);
-    if (click.length === 0) {
-      this.onUnavailableAction(`${name}：这个按钮没有绑定脚本`);
-      return;
-    }
-    this.runIntroScript(`${name}`, click);
+    this.vm.handleIntroButtonClick(name, click);
   }
 
   /** 批7（:1165）：简介里的图片单击。上游 `IntroImageClick(click)` 带的是脚本或地址。 */
   private handleIntroImageClick(click: string): void {
-    AppLog.put(`简介图片：click=${click}`);
-    const target = click.trim();
-    if (target.length === 0) {
-      this.onUnavailableAction('简介图片没有绑定动作');
-      return;
-    }
-    // 上游 `IntroImageClick` 一律当脚本跑（`BookInfoViewModel.kt:563 runIntroJs("info image", click)`）。
-    // 但本地 `<img>` 没写 `data-click` 时桥给的是 `src`（地址），地址不是合法脚本，
-    // 直接执行会抛错；所以按「像地址就打开、否则当脚本跑」分派，两条路都留给用户可见结果。
-    if (WantLauncher.isHttpUrl(target)) {
-      this.openUrlInBrowser(target);
-      return;
-    }
-    this.runIntroScript('info image', target);
+    this.vm.handleIntroImageClick(click);
   }
 
   /** 批7（:1165）：简介里的图片长按。上游 `IntroImageLongClick(source)` 只给图片地址，只做预览。 */
   private handleIntroImageLongClick(source: string): void {
-    AppLog.put(`简介图片长按：source=${source}`);
-    const target = source.trim();
-    if (!WantLauncher.isHttpUrl(target)) {
-      this.onUnavailableAction('这张图片没有可打开的地址');
-      return;
-    }
-    this.openUrlInBrowser(target);
-  }
-
-  /** 用系统浏览器打开一个 http(s) 地址；打不开就明确告知，不静默失败。 */
-  private openUrlInBrowser(url: string): void {
-    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    WantLauncher.openUrl(context, url).then((opened: boolean) => {
-      if (!opened) {
-        this.onUnavailableAction(`没有可用的浏览器打开：${url}`);
-      }
-    });
-  }
-
-  /**
-   * 跑简介里绑定的书源脚本（对齐上游 `BookInfoViewModel.kt:572-577 runIntroJs`）。
-   *
-   * 上游 `runIntroJs` 在书源或书为空时直接 return（静默）；本地给一句明确提示，
-   * 因为本地以本地书为主，静默会让人以为按钮坏了。
-   */
-  private runIntroScript(name: string, click: string): void {
-    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
-    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
-      this.onUnavailableAction(`${name}：这本书没有关联书源，脚本无法执行`);
-      return;
-    }
-    this.isBusy = true;
-    BookSourceCallback.runIntroJs(name, click, sourceUrl, this.book)
-      .then((outcome: BookSourceButtonOutcome) => {
-        this.isBusy = false;
-        this.applyButtonOutcome(name, outcome);
-      })
-      .catch((error: Error) => {
-        this.isBusy = false;
-        this.onUnavailableAction(`${name} click error\n${error.message}`);
-      });
+    this.vm.handleIntroImageLongClick(source);
   }
 
   /**
@@ -1180,30 +1112,7 @@ export struct BookInfoPage {
    * 本地脚本跑在 WebView 里碰不到宿主，这些意图由引擎回传，这里统一落地。
    */
   private applyButtonOutcome(name: string, outcome: BookSourceButtonOutcome): void {
-    if (outcome.error.length > 0) {
-      this.onUnavailableAction(`${name} click error\n${outcome.error}`);
-      return;
-    }
-    let acted = false;
-    if (outcome.clipboard.length > 0) {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, outcome.clipboard);
-      pasteboard.getSystemPasteboard().setData(data).catch(() => {});
-      acted = true;
-    }
-    if (outcome.requestedUrl.length > 0 && WantLauncher.isHttpUrl(outcome.requestedUrl)) {
-      this.openUrlInBrowser(outcome.requestedUrl);
-      acted = true;
-    } else if (outcome.openUrl.length > 0 && WantLauncher.isHttpUrl(outcome.openUrl)) {
-      this.openUrlInBrowser(outcome.openUrl);
-      acted = true;
-    }
-    if (outcome.toastMessage.length > 0) {
-      this.onUnavailableAction(outcome.toastMessage);
-      acted = true;
-    }
-    if (!acted) {
-      this.onUnavailableAction(`${name}：脚本执行完成`);
-    }
+    this.vm.applyButtonOutcome(name, outcome);
   }
 
   private pageBaseColor(): string {
@@ -1220,37 +1129,7 @@ export struct BookInfoPage {
   }
 
   private loadFileSize(): void {
-    // 上游 `BookExtensions.kt:361-365` 取的是**源文件**大小（`FileDoc.fromFile(bookUrl).size`），
-    // 本地 bookUrl 是转出来的正文副本，副本大小与源文件差得远（EPUB 尤其）。
-    // 所以优先用导入时记下的 `sourceSize`，没有（老记录）才退回副本大小。
-    if (this.book.sourceSize !== undefined && this.book.sourceSize > 0) {
-      this.fileSizeLabel = this.formatFileSize(this.book.sourceSize);
-      return;
-    }
-    if (this.book.contentPath === undefined) { return; }
-    try {
-      this.fileSizeLabel = this.formatFileSize(fileIo.statSync(this.book.contentPath).size);
-    } catch (_) {
-      this.fileSizeLabel = '';
-    }
-  }
-
-  /**
-   * 上游 `ConvertExtensions.kt:87-94 formatFileSize()` 的口径：
-   * 单位表 `b / kb / M / G / T`，指数按 log10 计算，数值走 `DecimalFormat("#.##")`
-   * （最多两位小数、不补零）。本地原来写的是 `1024 / 1.1 KB / 1.10 MB` 三档、
-   * 大单位固定两位小数，与上游的 `5.23 M`、`3133 b` 这类输出不一致。
-   */
-  private formatFileSize(bytes: number): string {
-    if (bytes <= 0) { return '0'; }
-    const units: string[] = ['b', 'kb', 'M', 'G', 'T'];
-    let digitGroups = Math.floor(Math.log10(bytes) / Math.log10(1024));
-    digitGroups = Math.max(0, Math.min(units.length - 1, digitGroups));
-    const scaled = bytes / Math.pow(1024, digitGroups);
-    // 对应 DecimalFormat("#.##")：四舍五入到两位小数，去掉末尾多余的 0。
-    const rounded = Math.round(scaled * 100) / 100;
-    const text = Number.isInteger(rounded) ? `${rounded}` : `${rounded}`.replace(/0+$/, '');
-    return `${text} ${units[digitGroups] ?? 'b'}`;
+    this.vm.loadFileSize();
   }
 
   private getFormatLabel(): string {
@@ -1440,24 +1319,12 @@ export struct BookInfoPage {
    *   导致「上次勾了删副本，这次又默认不勾」。
    */
   private requestRemoveFromShelf(): void {
-    const deleteOriginal: boolean = appContainer().otherSettings.get().deleteBookOriginal;
-    if (!this.deleteAlertEnabled) {
-      this.onRemoveFromShelf(deleteOriginal);
-      return;
-    }
-    this.deleteSourceChecked = deleteOriginal;
-    this.deleteSheetVisible = true;
+    this.vm.requestRemoveFromShelf();
   }
 
   /** 封面长按看大图（:301）。两个路径都空时不打开，给提示。 */
   private openPhotoPreview(): void {
-    const uri = displayCoverOf(this.book) ?? '';
-    if (uri.length === 0) {
-      this.onUnavailableAction('这本书没有封面');
-      return;
-    }
-    this.photoPreviewFailed = false;
-    this.photoPreviewVisible = true;
+    this.vm.openPhotoPreview();
   }
 
   /**
@@ -1469,7 +1336,7 @@ export struct BookInfoPage {
    * 全在组件内部，这里只负责「打开」与「选中后回写」。
    */
   private openCoverSheet(): void {
-    this.coverSheetVisible = true;
+    this.vm.update({ coverSheetVisible: true });
     // 上游 `LaunchedEffect(name, author) { viewModel.initData(name, author) }` +
     // `remember(show) { if (show) viewModel.dataFlow else flowOf(emptyList()) }`：
     // 打开面板才把书名作者灌进容器并开始读库/自动搜索。
@@ -1484,16 +1351,12 @@ export struct BookInfoPage {
 
   /** H2-1：选中某个候选，回写封面并关面板（上游 `SelectCover -> updateCover`）。 */
   private chooseCoverCandidate(coverUrl: string): void {
-    this.coverSheetVisible = false;
-    this.onSelectCoverUrl(coverUrl);
+    this.vm.chooseCoverCandidate(coverUrl);
   }
 
   /** 书名点击：带书名进搜索页（:296）。 */
   private searchByTitle(): void {
-    this.runCallbackThen(CALLBACK_EVENT_CLICK_BOOK_NAME, this.book.title, () => {
-      if (this.book.title.length === 0) { return; }
-      this.onSearchKeyword(this.book.title);
-    });
+    this.vm.searchByTitle();
   }
 
   /**
@@ -1503,68 +1366,21 @@ export struct BookInfoPage {
    * 也就是发 `LONG_CLICK_BOOK_NAME` 事件 —— 不是另起一个「只搜索」的动作。
    */
   private searchByTitleLong(): void {
-    this.runCallbackThen(CALLBACK_EVENT_LONG_CLICK_BOOK_NAME, this.book.title, () => {
-      if (this.book.title.length === 0) { return; }
-      this.onSearchKeyword(this.book.title);
-    });
+    this.vm.searchByTitleLong();
   }
 
   /** 作者点击：带作者进搜索页；作者为空时给提示，不静默（:297）。 */
   private searchByAuthor(): void {
-    this.searchByAuthorWith(false);
+    this.vm.searchByAuthorWith(false);
   }
 
   /** 作者长按：上游 `BookInfoScreen.kt:1330-1331` 的 `onLongClick = { onAuthorClick(true) }`。 */
   private searchByAuthorLong(): void {
-    this.searchByAuthorWith(true);
+    this.vm.searchByAuthorWith(true);
   }
 
   private searchByAuthorWith(longClick: boolean): void {
-    const author = this.book.author.trim();
-    if (author.length === 0) {
-      this.onUnavailableAction('作者未知，无法搜索作者');
-      return;
-    }
-    this.runCallbackThen(
-      longClick ? CALLBACK_EVENT_LONG_CLICK_AUTHOR : CALLBACK_EVENT_CLICK_AUTHOR,
-      author,
-      () => this.onSearchKeyword(author)
-    );
-  }
-
-  /**
-   * 跑一次书源点击回调，再决定要不要执行默认动作（对齐上游 `runSourceCallback`）。
-   *
-   * 上游 `BookInfoRouteScreen.kt:266-303`：脚本返回真值（`result.isTrue()`）就跳过 `noCall`
-   * —— 也就是「书源自己处理了，宿主不再做默认动作」；返回假值或没返回才执行默认动作。
-   * 本地书没有书源，直接走默认动作，不额外提示（这些动作本身都有可见结果）。
-   */
-  private runCallbackThen(event: string, resultText: string, defaultAction: () => void): void {
-    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
-    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
-      defaultAction();
-      return;
-    }
-    BookSourceCallback.callBackBtn(event, sourceUrl, this.book, undefined, resultText)
-      .then((outcome: BookSourceButtonOutcome) => {
-        if (outcome.error.length > 0) {
-          // 上游 `callBackBtn` 出错只记日志（`AppLog.put`），不打断点击的默认动作，
-          // 但 `noCall` 也不会被调用（`try/catch` 在协程里，异常后直接结束）。
-          // 本地照此：出错就不做默认动作，只把错误留痕 —— 与上游「异常即中断」一致。
-          AppLog.put(`${event} 回调出错：${outcome.error}`);
-          return;
-        }
-        if (outcome.handled) {
-          // 书源接管了，宿主动作不再执行；但脚本自己可能要求开网页/复制/提示，照样落地。
-          this.applyButtonOutcome(event, outcome);
-          return;
-        }
-        this.applyButtonOutcome(event, outcome);
-        defaultAction();
-      })
-      .catch((error: Error) => {
-        AppLog.put(`${event} 回调异常：${error.message}`);
-      });
+    this.vm.searchByAuthorWith(longClick);
   }
 
   private getChapterTotal(): number {
@@ -1580,8 +1396,7 @@ export struct BookInfoPage {
 
   /** 动作卡「阅读记录」：先取数再显示自绘面板，避免异步期间闪空态。 */
   private async openReadRecordPanel(): Promise<void> {
-    this.readRecordPanel = await this.onLoadBookReadRecord(this.book);
-    this.readRecordPanelVisible = true;
+    await this.vm.openReadRecordPanel();
   }
 
   /**
@@ -1689,7 +1504,7 @@ export struct BookInfoPage {
                 }).margin({ left: 4 })
               }.padding({ left: 10, right: 10, top: 6, bottom: 6 })
                 .backgroundColor(this.themeColorSecondaryContainer).borderRadius(8)
-                .onClick(() => this.deleteShowCopiesList = !this.deleteShowCopiesList)
+                .onClick(() => this.vm.update({ deleteShowCopiesList: !this.deleteShowCopiesList }))
             }
           }.width('100%').margin({ top: 8 })
         }.width('100%').padding(12).margin({ top: 12 })
@@ -1713,7 +1528,7 @@ export struct BookInfoPage {
         Column() {
           Row() {
             Toggle({ type: ToggleType.Checkbox, isOn: this.deleteSourceChecked })
-              .onChange((value: boolean) => this.deleteSourceChecked = value)
+              .onChange((value: boolean) => this.vm.update({ deleteSourceChecked: value }))
             Text(Strings.get('delete_book_file')).fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
               .margin({ left: 8 })
           }.width('100%')
@@ -1725,11 +1540,11 @@ export struct BookInfoPage {
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor('#C5C7D0').textAlign(TextAlign.Center)
           .layoutWeight(1).padding({ top: 12, bottom: 12 }).backgroundColor('#2A2B33').borderRadius(14)
-          .onClick(() => this.deleteSheetVisible = false)
+          .onClick(() => this.vm.update({ deleteSheetVisible: false }))
         Text('删除').fontSize(LABEL_LARGE).fontColor('#101116').textAlign(TextAlign.Center)
           .layoutWeight(1).padding({ top: 12, bottom: 12 }).backgroundColor('#B9C6FF').borderRadius(14)
           .margin({ left: 10 }).onClick(() => {
-            this.deleteSheetVisible = false;
+            this.vm.update({ deleteSheetVisible: false });
             this.onRemoveFromShelf(this.deleteSourceChecked);
           })
       }.width('100%').margin({ top: 16 })
@@ -1774,7 +1589,7 @@ export struct BookInfoPage {
       }, (item: Book) => item.id)
       Text('取消').fontSize(LABEL_LARGE).fontColor('#C5C7D0').textAlign(TextAlign.Center)
         .width('100%').padding({ top: 12, bottom: 12 }).backgroundColor('#2A2B33').borderRadius(14)
-        .margin({ top: 16 }).onClick(() => this.conflictSheetVisible = false)
+        .margin({ top: 16 }).onClick(() => this.vm.update({ conflictSheetVisible: false }))
     }.width('100%').padding({ left: 20, right: 20, top: 8, bottom: 24 })
   }
 
@@ -1792,14 +1607,14 @@ export struct BookInfoPage {
       currentGroupNames: this.book.groupNames ?? [],
       books: this.books,
       onConfirm: (groupNames: string[]) => {
-        this.groupSheetVisible = false;
+        this.vm.update({ groupSheetVisible: false });
         // 必须传 bookKey（contentPath/原路径）而不是 book.id：仓储侧 `setBooksGroups`
         // 的 SQL 是 `WHERE bookUrl = ?`，bookUrl 列存的是完整路径；book.id 是去掉后缀的
         // 文件名派生值，两者永远匹配不上，UPDATE 会静默影响 0 行（勾选重开就丢）。
         // 书架页同一条通道传的也是 bookKey（BookshelfPage.ets:1097 bookKey）。
         this.onSetBooksGroups([this.bookKey(this.book)], groupNames);
       },
-      onCancel: () => { this.groupSheetVisible = false; },
+      onCancel: () => { this.vm.update({ groupSheetVisible: false }); },
       onMessage: (message: string) => this.onUnavailableAction(message),
       onChooseGroupCover: (groupId: number) => this.onChooseGroupCover(groupId),
       onChooseGroupCoverDraft: () => this.onChooseGroupCoverDraft(),
@@ -1814,7 +1629,7 @@ export struct BookInfoPage {
     Menu() {
       MenuItem({ content: '搜索书名' }).height(48).onClick(() => this.searchByTitleLong())
       MenuItem({ content: this.titleExpanded ? '收起' : Strings.get('expand') }).height(48)
-        .onClick(() => this.titleExpanded = !this.titleExpanded)
+        .onClick(() => this.vm.update({ titleExpanded: !this.titleExpanded }))
     }.backgroundColor('#17181E').fontColor('#F1F2F6').radius(20)
   }
 
@@ -1834,7 +1649,7 @@ export struct BookInfoPage {
     Stack({ alignContent: Alignment.Center }) {
       // 遮罩：点空白关闭（上游 onDismissRequest 即取消）。
       Column().width('100%').height('100%').backgroundColor('#99000000')
-        .onClick(() => { this.photoPreviewVisible = false; this.photoPreviewFailed = false; })
+        .onClick(() => { this.vm.update({ photoPreviewVisible: false, photoPreviewFailed: false }); })
       Column() {
         Text(Strings.get('img_cover')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
@@ -1845,7 +1660,7 @@ export struct BookInfoPage {
           .width('100%')
           // 加载失败兜底到打包内置图，对齐上游 `PhotoDialog.kt:71` 的 `.error(BookCover.defaultDrawable)`
           // 与 `BookCover.kt:65-78`（相册为空时取 `R.drawable.image_cover_default`）。
-          .onError(() => { this.photoPreviewFailed = true; })
+          .onError(() => { this.vm.update({ photoPreviewFailed: true }); })
         if (this.photoPreviewFailed) {
           Image($r('app.media.image_cover_default'))
             .objectFit(ImageFit.Contain).width('100%')
@@ -1855,7 +1670,7 @@ export struct BookInfoPage {
         Row() {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
             .height(40).padding({ left: 12, right: 12 })
-            .onClick(() => { this.photoPreviewVisible = false; this.photoPreviewFailed = false; })
+            .onClick(() => { this.vm.update({ photoPreviewVisible: false, photoPreviewFailed: false }); })
           Blank()
           // 安全控件免权限，写法同 `pages/ReaderPage.ets` 的阅读页图片保存。
           SaveButton({
@@ -1898,7 +1713,7 @@ export struct BookInfoPage {
       this.onUnavailableAction('保存失败：无法访问本地存储');
       return;
     }
-    this.isBusy = true;
+    this.vm.update({ isBusy: true });
     let localUri: string = source;
     let downloaded: string = '';
     let imageSource: image.ImageSource | undefined = undefined;
@@ -1953,7 +1768,7 @@ export struct BookInfoPage {
       if (downloaded.length > 0) {
         try { fileIo.unlinkSync(downloaded); } catch (_) {}
       }
-      this.isBusy = false;
+      this.vm.update({ isBusy: false });
     }
   }
 
@@ -1982,7 +1797,7 @@ export struct BookInfoPage {
   private RemarkDialog() {
     Stack({ alignContent: Alignment.Center }) {
       Column().width('100%').height('100%').backgroundColor('#99000000')
-        .onClick(() => this.remarkDialogVisible = false)
+        .onClick(() => this.vm.update({ remarkDialogVisible: false }))
       Column() {
         Text(Strings.get('edit_remark')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
@@ -1990,11 +1805,11 @@ export struct BookInfoPage {
           .width('100%').margin({ top: 12, bottom: 4 })
         TextInput({ text: this.remarkDraft, placeholder: '' })
           .height(44).fontSize(BODY_MEDIUM).width('100%')
-          .onChange((value: string) => { this.remarkDraft = value; })
+          .onChange((value: string) => { this.vm.update({ remarkDraft: value }); })
         Row() {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextSecondary)
             .height(40).padding({ left: 12, right: 12 })
-            .onClick(() => this.remarkDialogVisible = false)
+            .onClick(() => this.vm.update({ remarkDialogVisible: false }))
           Blank()
           Text(Strings.get('dialog_confirm')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
             .height(40).padding({ left: 12, right: 12 })
@@ -2010,7 +1825,7 @@ export struct BookInfoPage {
 
   /** H3-1：提交备注，其余元数据原样回传（上游只改 remark）。 */
   private async submitRemark(): Promise<void> {
-    this.isBusy = true;
+    this.vm.update({ isBusy: true });
     // 第九表 J-7：简介这里必须回传「显示简介」（`customIntro` 优先）。
     // `saveBookMetadata` 拿它和 `description` 原值比：相等就清掉 `customIntro`。
     // 若这里传 `description` 原值，而用户之前改写过简介，比较会判成「没改」，
@@ -2020,9 +1835,9 @@ export struct BookInfoPage {
       displayIntroOf(this.book), this.remarkDraft,
       this.book.customTag ?? '', this.book.groupNames ?? [],
       this.book.bookType ?? 'text', this.book.fixedType === true);
-    this.isBusy = false;
+    this.vm.update({ isBusy: false });
     if (ok) {
-      this.remarkDialogVisible = false;
+      this.vm.update({ remarkDialogVisible: false });
     }
   }
 
@@ -2096,98 +1911,7 @@ export struct BookInfoPage {
 
   /** 点溢出菜单某一项。关闭在回调里做，面板自己不关自己。 */
   private onOverflowSelect(key: string): void {
-    this.overflowVisible = false;
-    if (key === 'edit') {
-      this.onOpenEditPage();
-    } else if (key === 'refresh') {
-      this.onRefreshBookInfo(this.book);
-    } else if (key === 'read_record') {
-      this.openReadRecordPanel();
-    } else if (key === 'book_disable_read_record') {
-      this.onToggleDisableReadRecord(this.book, !(this.book.disableReadRecord === true));
-    } else if (key === 'copy_book_url') {
-      this.copyBookUrl();
-    } else if (key === 'copy_toc_url') {
-      this.copyTocUrl();
-    } else if (key === 'login') {
-      this.openSourceLogin();
-    } else if (key === 'set_source_variable') {
-      this.openSourceVariableSheet().catch((_error: Error) => {});
-    } else if (key === 'set_book_variable') {
-      this.openBookVariableSheet();
-    } else if (key === 'upload_to_remote') {
-      this.uploadBook();
-    } else if (key === 're_sync_webdav') {
-      // BOOKSHELF.md L279：上游 `BookInfoViewModel.kt:1589 BookInfoMenuAction.SyncRemote -> syncFromRemote()`，
-      // 只在 book.isLocal 时跑（`BookInfoViewModel.kt:792`），由宿主完成「下载 → 重导入 → 换记录」。
-      this.onSyncFromRemote(this.book);
-    } else if (key === 'allow_update') {
-      this.onToggleCanUpdate(this.book.canUpdate === false);
-    } else if (key === 'to_top') {
-      this.onTopBook();
-    } else if (key === 'split_long_chapter') {
-      this.onToggleSplitLongChapter();
-    } else if (key === 'delete_alert') {
-      this.onToggleDeleteAlert();
-    } else if (key === 'clear_cache') {
-      this.clearBookCache();
-    } else if (key === 'log') {
-      this.openLogSheet();
-    } else if (key === 'private') {
-      this.onSetPrivate(this.book, this.book.isPrivate !== true);
-    } else if (key === 'custom_button') {
-      // 批10（:554）书源自定义按钮。上游 `BookInfoScreen.kt:1042-1045` 只在
-      // `bookSourceUi.hasCustomButton` 为真时列出该项，点击走
-      // `BookInfoMenuAction.CustomButton -> RunSourceCallback(CLICK_CUSTOM_BUTTON, action = None)`
-      // （`BookInfoViewModel.kt:1560-1568`），最终由 `SourceCallBack.callBackBtn` 跑
-      // `ruleContent.callBackJs`；`action = None` 表示**没有默认动作**，脚本没处理就什么都不做。
-      // 本地按同一口径执行：书源没开 eventListener / 没配 callBackJs 时静默（上游即如此）。
-      this.runCustomButton();
-    } else {
-      // 其余项按仓库约定仍然列出来，点了给一句「未接入」，不留死按钮。
-      this.onUnavailableAction(`${this.overflowTitleOf(key)} 未接入`);
-    }
-  }
-
-  /**
-   * 书源自定义按钮（对齐上游 `BookInfoMenuAction.CustomButton`）。
-   *
-   * 上游链路：`BookInfoViewModel.kt:1560-1568` 发
-   * `RunSourceCallback(event = CLICK_CUSTOM_BUTTON, action = BookInfoCallbackAction.None)`
-   * → `BookInfoRouteScreen.kt:266-303 runSourceCallback` → `SourceCallBack.callBackBtn`：
-   * 书源为空 / 没开 `eventListener` / 没配 `callBackJs` 时调 `noCall`，而 `action = None`
-   * 的 `noCall` 分支就是 `Unit` —— **什么都不做**；脚本返回真值也跳过 `noCall`；
-   * 只有脚本抛错才 `AppLog.put` 记一条。
-   *
-   * 所以本地不弹「未接入」这种假提示：没配脚本就静默，配了就真跑，跑完把
-   * `java.*` 的宿主动作落地（见 `applyButtonOutcome`）。
-   */
-  private runCustomButton(): void {
-    const sourceUrl = this.bookSourceUrl.length > 0 ? this.bookSourceUrl : (this.book.origin ?? '');
-    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
-      // 上游 `source == null` 时同样走 `noCall`，`action = None` 下无动作。本地给一句提示，
-      // 否则用户点了没反应会以为按钮坏了（本地书占多数，这是有意的可感知差异）。
-      this.onUnavailableAction('这本书没有关联书源，自定义按钮没有脚本可执行');
-      return;
-    }
-    this.isBusy = true;
-    BookSourceCallback.callBackBtn(CALLBACK_EVENT_CLICK_CUSTOM_BUTTON, sourceUrl, this.book, undefined)
-      .then((outcome: BookSourceButtonOutcome) => {
-        this.isBusy = false;
-        // 上游 `action = None`：脚本没处理（handled=false）时也没有默认动作，
-        // 只有真跑出了宿主动作才落地；两边都为空就保持安静，与上游一致。
-        if (!outcome.ok) {
-          if (outcome.error.length > 0) {
-            this.onUnavailableAction(`自定义按钮 click error\n${outcome.error}`);
-          }
-          return;
-        }
-        this.applyButtonOutcome(Strings.get('custom_button'), outcome);
-      })
-      .catch((error: Error) => {
-        this.isBusy = false;
-        this.onUnavailableAction(`自定义按钮 click error\n${error.message}`);
-      });
+    this.vm.onOverflowSelect(key);
   }
 
   /**
@@ -2199,28 +1923,7 @@ export struct BookInfoPage {
    * ——书源自带 `variableComment` 时优先用它。
    */
   private async openSourceVariableSheet(): Promise<void> {
-    const sourceUrl = this.book.origin ?? '';
-    if (sourceUrl.length === 0) {
-      this.onUnavailableAction('这本书没有关联书源');
-      return;
-    }
-    const matched = appContainer().bookSource.getAll()
-      .find((item: BookSource) => item.bookSourceUrl === sourceUrl);
-    if (matched === undefined) {
-      this.onUnavailableAction('找不到这本书的书源');
-      return;
-    }
-    // 源变量存在 caches 表的 sourceVariable_<key> 键（上游 BaseSource.getVariable，
-    // BaseSource.kt:258-263），注释是书源自己的 variableComment 列。
-    const context = this.getUIContext().getHostContext();
-    const variable = context === undefined ? '' : await CacheManager.getVariable(context, sourceUrl);
-    const comment = matched.variableComment ?? '';
-    this.variableSheetTitle = Strings.get('set_source_variable');
-    this.variableSheetKey = sourceUrl;
-    this.variableDraft = variable;
-    this.variableComment = comment.length > 0
-      ? comment : '源变量，可在js中通过source.getVariable()获取';
-    this.variableSheetVisible = true;
+    await this.vm.openSourceVariableSheet();
   }
 
   /**
@@ -2230,19 +1933,7 @@ export struct BookInfoPage {
    * 即 books.variable JSON 里的 `custom` 键；标题 `set_book_variable`。
    */
   private openBookVariableSheet(): void {
-    let custom = '';
-    if (this.book.variable !== undefined && this.book.variable.length > 0) {
-      try {
-        const parsed = JSON.parse(this.book.variable) as Record<string, Object>;
-        const v = parsed['custom'];
-        if (typeof v === 'string') { custom = v; }
-      } catch (error) { /* 原 JSON 损坏时按空变量处理 */ }
-    }
-    this.variableSheetTitle = Strings.get('set_book_variable');
-    this.variableSheetKey = this.book.id;
-    this.variableDraft = custom;
-    this.variableComment = '书籍变量，可在js中通过book.getVariable("custom")获取';
-    this.variableSheetVisible = true;
+    this.vm.openBookVariableSheet();
   }
 
   /**
@@ -2253,98 +1944,7 @@ export struct BookInfoPage {
    * key 命中当前书 → 写 books.variable 的 custom 键并落库。
    */
   private async saveVariableSheet(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const variable = this.variableDraft;
-    const key = this.variableSheetKey;
-    const sourceUrl = this.book.origin ?? '';
-    this.isBusy = true;
-    try {
-      if (key === sourceUrl && sourceUrl.length > 0) {
-        const found = appContainer().bookSource.getAll()
-          .find((item: BookSource) => item.bookSourceUrl === sourceUrl);
-        if (found === undefined) {
-          this.onUnavailableAction('找不到这本书的书源');
-          return;
-        }
-        // 上游 `BaseSource.putVariable(variable)`（BaseSource.kt:230-253）：
-        // 写 `caches` 表的 `sourceVariable_<key>` 键，不动书源实体。
-        await CacheManager.putVariable(context, sourceUrl, variable);
-      } else {
-        let parsed: Record<string, string | number> = {};
-        if (this.book.variable !== undefined && this.book.variable.length > 0) {
-          try { parsed = JSON.parse(this.book.variable) as Record<string, string | number>; } catch (error) {
-            parsed = {};
-          }
-        }
-        parsed['custom'] = variable;
-        const updated: Book = appContainer().book.copyBook(this.book);
-        updated.variable = JSON.stringify(parsed);
-        await appContainer().book.saveImportedBooks(context, [updated]);
-        // 与上游 `BookInfoViewModel.kt:751-760` 的 `saveBook(it)` 一致：落库后立刻把新 variable
-        // 交回 Index 同步 selectedBook，否则同一次会话里重开面板读到的还是旧值。
-        this.onBookVariableSaved(updated.variable);
-      }
-      this.variableSheetVisible = false;
-      this.onUnavailableAction('变量已保存');
-    } catch (error) {
-      this.onUnavailableAction(`保存变量失败：${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      this.isBusy = false;
-    }
-  }
-
-  /** 按 key 反查菜单标题，给「未接入」提示用。 */
-  private overflowTitleOf(key: string): string {
-    const matched = this.overflowItems().find((item: UiMenuItem) => item.key === key);
-    return matched === undefined ? key : matched.title;
-  }
-
-  /**
-   * 拷贝书籍 URL（上游 `copy_book_url`）。
-   *
-   * 上游取 `book.bookUrl`；本地没有书源 URL，用 `androidOriginalPath`，
-   * 再退到 `contentPath`。写剪贴板不需要 PasteButton 授权（读才需要）。
-   */
-  private copyBookUrl(): void {
-    const url = (this.book.androidOriginalPath ?? '').length > 0
-      ? (this.book.androidOriginalPath ?? '')
-      : (this.book.contentPath ?? '');
-    if (url.length === 0) {
-      this.onUnavailableAction('这本书没有可拷贝的路径');
-      return;
-    }
-    // 上游 `BookInfoViewModel.kt:1599-1606 CopyBookUrl -> RunSourceCallback(CLICK_COPY_BOOK_URL, CopyText(book.bookUrl))`。
-    this.runCallbackThen(CALLBACK_EVENT_CLICK_COPY_BOOK_URL, url, () => {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
-      pasteboard.getSystemPasteboard().setData(data).then(() => {
-        this.onUnavailableAction('已拷贝书籍路径');
-      }).catch(() => {
-        this.onUnavailableAction('拷贝失败，剪贴板不可用');
-      });
-    });
-  }
-
-  /**
-   * 拷贝目录链接（:288），对齐上游 CopyText(book.tocUrl)。
-   * 语义陷阱：本地书的第 9 列被借用成 tocRule（章节正则），readBookRow 里本地书
-   * 的 tocUrl 恒为 undefined。所以本地书必须提示「没有目录链接」，绝不能退去复制 tocRule。
-   */
-  private copyTocUrl(): void {
-    const url = this.book.tocUrl ?? '';
-    if (url.length === 0) {
-      this.onUnavailableAction('本地书籍没有目录链接');
-      return;
-    }
-    // 上游 `BookInfoViewModel.kt:1608-1615 CopyTocUrl -> RunSourceCallback(CLICK_COPY_TOC_URL, CopyText(book.tocUrl))`。
-    this.runCallbackThen(CALLBACK_EVENT_CLICK_COPY_TOC_URL, url, () => {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
-      pasteboard.getSystemPasteboard().setData(data).then(() => {
-        this.onUnavailableAction('已复制目录链接');
-      }).catch(() => {
-        this.onUnavailableAction('复制失败，剪贴板不可用');
-      });
-    });
+    await this.vm.saveVariableSheet();
   }
 
   /**
@@ -2355,80 +1955,7 @@ export struct BookInfoPage {
    * 分享内容按上游口径：书名 + 作者 + 书链（在线书 bookUrl，本地书 contentPath）。
    */
   private shareBook(): void {
-    // 上游 `BookInfoViewModel.kt:1571-1585 Share -> RunSourceCallback(CLICK_SHARE_BOOK,
-    // ShareText(chooserTitle = book.name, text = "${book.bookUrl}#$bookJson"))`：
-    // 分享正文是「书籍地址 + # + 整本 book JSON」，接收方（另一台 Legado）能据此直接导入。
-    const text = BookSourceCallback.shareTextOf(this.book);
-    this.runCallbackThen(CALLBACK_EVENT_CLICK_SHARE_BOOK, text, () => {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      if (context !== undefined) {
-        sharePlainText(context, text, this.book.title).then((shown: boolean) => {
-          if (!shown) {
-            this.copyShareFallback(text);
-          }
-        });
-        return;
-      }
-      this.copyShareFallback(text);
-    });
-  }
-
-  /** 分享降级：系统无分享面板时复制到剪贴板，并明确告知用户（不静默降级）。 */
-  private copyShareFallback(text: string): void {
-    const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
-    pasteboard.getSystemPasteboard().setData(data).then(() => {
-      this.onUnavailableAction('已复制书名与链接');
-    }).catch(() => {
-      this.onUnavailableAction('分享失败，剪贴板不可用');
-    });
-  }
-
-  /** 登录书源（:283）：本地书没有书源 URL，直接提示；否则把 URL 交给 Index 打开登录页。 */
-  private openSourceLogin(): void {
-    const sourceUrl = this.book.origin ?? '';
-    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
-      this.onUnavailableAction('本地书籍没有书源，无法登录');
-      return;
-    }
-    this.onOpenSourceLogin(sourceUrl);
-  }
-
-  /** 设置书源变量（:285）：变量面板在书源编辑页里，跳过去由用户点「变量」。 */
-  private openSourceEdit(): void {
-    const sourceUrl = this.book.origin ?? '';
-    if (sourceUrl.length === 0 || sourceUrl === 'loc_book') {
-      this.onUnavailableAction('本地书籍没有书源变量');
-      return;
-    }
-    this.onOpenSourceEdit(sourceUrl);
-  }
-
-  /** 上传书籍（:278）：把唯一正文副本只读复制到 WebDAV，绝不删除或移动它。 */
-  private uploadBook(): void {
-    const localPath = this.book.contentPath ?? '';
-    if (localPath.length === 0) {
-      this.onUnavailableAction('本地书籍没有正文文件');
-      return;
-    }
-    const fileName = localPath.substring(localPath.lastIndexOf('/') + 1);
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('上传失败，无法获取应用上下文');
-      return;
-    }
-    WebDavSync.uploadBookToRemote(context, localPath, fileName).then((remoteOrigin: string) => {
-      AppLog.put(`[BookInfoPage] 已上传：${fileName} → ${remoteOrigin}`);
-      // 上游 `RemoteBookWebDav.kt:77-93 upload(book)` 上传成功后立刻把远端地址写回
-      // `book.origin`（`webDavTag + CustomUrl(putUrl).putAttribute("serverID", ...)`）并
-      // `book.update()`。没有这一步，这本书的远端地址就丢了，「同步到远端」永远取不到
-      // `getRemoteUrl()`。本地由宿主落库并同步 `selectedBook`。
-      this.onBookUploaded(remoteOrigin);
-      this.onUnavailableAction('已上传：' + fileName);
-    }).catch((error: Error) => {
-      // 失败路径也要留痕：toast 只活 2 秒，日志面板才是可复核的证据。
-      AppLog.put(`[BookInfoPage] 上传失败：${fileName} → ${error.message}`);
-      this.onUnavailableAction('上传失败：' + error.message);
-    });
+    this.vm.shareBook();
   }
 
   /** 溢出菜单面板：批 1 的卡片式菜单，挂在「更多」按钮的 bindPopup 上。 */
@@ -2439,28 +1966,6 @@ export struct BookInfoPage {
       panelWidth: OVERFLOW_MENU_WIDTH,
       onSelect: (key: string) => this.onOverflowSelect(key)
     })
-  }
-
-  /**
-   * 溢出菜单「清理缓存」（上游 `BookInfoMenuAction.ClearCache`，`BookInfoScreen.kt:1126-1129`）。
-   *
-   * 上游清的是 `clearBookCacheUseCase` 管的缓存目录，不动 `bookUrl` 指向的书源正文。
-   * 本地 `book.contentPath` 是导入时转出的**唯一正文副本**，删了这本书就读不了了
-   * （那是「缓存管理」页 `confirmDeleteCache` 的语义，且有「恢复本地书」兜底），
-   * 所以这里只清内存里的章节行与正文缓存，不碰磁盘副本。
-   */
-  private clearBookCache(): void {
-    // 上游 `BookInfoViewModel.kt:1621-1628 ClearCache -> RunSourceCallback(CLICK_CLEAR_CACHE, ClearCache)`。
-    this.runCallbackThen(CALLBACK_EVENT_CLICK_CLEAR_CACHE, '', () => {
-      appContainer().book.clearChapterCache();
-      this.onUnavailableAction('已清理缓存');
-    });
-  }
-
-  /** 溢出菜单「日志」（上游 `BookInfoMenuAction.ShowLog` → `AppLogSheet`）。 */
-  private openLogSheet(): void {
-    this.logEntries = AppLog.getAll();
-    this.logSheetVisible = true;
   }
 
   /** I-3：角色枚举 → 中文名，对齐上游 `CharacterEntryCard` 的 `roleDisplayName`。 */
@@ -2697,7 +2202,7 @@ export struct BookInfoPage {
           AppGlyph({ name: 'deleteSweep', glyphSize: 18, tint: this.themeColorAccent })
             // 上游 `AppLogSheet.kt:54-58`：清空键取 `R.string.clear`。
             .accessibilityText(Strings.get('clear'))
-            .onClick(() => { AppLog.clear(); this.logEntries = []; })
+            .onClick(() => { AppLog.clear(); this.vm.update({ logEntries: [] }); })
         }.width('100%').padding({ left: 16, right: 16, top: 18, bottom: 12 })
         if (this.logEntries.length === 0) {
           Column() {
@@ -2716,7 +2221,7 @@ export struct BookInfoPage {
                     .width('100%').margin({ top: 4 })
                 }.width('100%').alignItems(HorizontalAlign.Start)
               }.padding({ left: 16, right: 16, top: 12, bottom: 12 })
-                .onClick(() => this.logDetailText = entry.content())
+                .onClick(() => this.vm.update({ logDetailText: entry.content() }))
             }, (entry: AppLogEntry) => `${entry.timestamp}:${entry.message.length}`)
           }.layoutWeight(1).width('100%').scrollBar(BarState.Off)
         }
@@ -2734,7 +2239,7 @@ export struct BookInfoPage {
             Text('确认').fontSize(LABEL_LARGE).fontColor('#101116').textAlign(TextAlign.Center)
               .layoutWeight(1).padding({ top: 12, bottom: 12 })
               .backgroundColor('#B9C6FF').borderRadius(14)
-              .onClick(() => this.logDetailText = '')
+              .onClick(() => this.vm.update({ logDetailText: '' }))
           }.width('100%').margin({ top: 16 })
         }.width('86%').constraintSize({ maxWidth: 360 }).padding(18)
           .backgroundColor(this.themeColorSurfaceElevated).borderRadius(16)
@@ -2916,7 +2421,7 @@ export struct BookInfoPage {
               // 批8（:1154）：长按从「进编辑页」改成「弹分组选择」；编辑页入口仍在顶栏
               // `TopBarButton({ icon: 'edit' ... })`，功能不丢。不在架的书没有分组，长按无效。
               onLongPress: () => {
-                if (this.inBookshelf()) { this.groupSheetVisible = true; }
+                if (this.inBookshelf()) { this.vm.update({ groupSheetVisible: true }); }
               }
             })
             BookInfoAction({ icon: 'list', label: Strings.get('view_toc'), onSelect: () => this.onOpenCatalog() })
@@ -3004,8 +2509,7 @@ export struct BookInfoPage {
               }.width('100%').onClick(() => {
                 // H3-1：上游 `BookInfoScreen.kt:1598-1606` 点备注打开「编辑备注」对话框，
                 // 不是跳编辑页。
-                this.remarkDraft = this.book.remark ?? '';
-                this.remarkDialogVisible = true;
+                this.vm.update({ remarkDraft: this.book.remark ?? '', remarkDialogVisible: true });
               })
             }
           }.width('100%').alignItems(HorizontalAlign.Start)
@@ -3039,7 +2543,7 @@ export struct BookInfoPage {
         }.width('100%').padding({ bottom: CONTENT_BOTTOM_INSET })
       }.edgeEffect(EdgeEffect.Spring, { alwaysEnabled: false }).width('100%').height('100%').scrollBar(BarState.Off).onScroll(() => {
         const shouldCollapse = Math.abs(this.infoScroller.currentOffset().yOffset) > 70;
-        if (this.collapsedHeader !== shouldCollapse) { this.collapsedHeader = shouldCollapse; }
+        if (this.collapsedHeader !== shouldCollapse) { this.vm.update({ collapsedHeader: shouldCollapse }); }
       })
 
       // 顶栏：上游 BookInfoTransparentTopAppBar（BookInfoScreen.kt:738-805）在顶部时完全透明，
@@ -3064,7 +2568,7 @@ export struct BookInfoPage {
             // menuMode: true 让 TopBarButton 不注册自己的 onSelect（否则内层点击会被它吃掉）；
             // bindPopup 要求宿主节点可点击，所以这里补一个只翻转显隐的 onClick。
             TopBarButton({ icon: 'more', menuMode: true, accessibilityLabel: Strings.get('more_actions') })
-              .onClick(() => { this.overflowVisible = !this.overflowVisible; })
+              .onClick(() => { this.vm.update({ overflowVisible: !this.overflowVisible }); })
               .bindPopup(this.overflowVisible, {
                 builder: this.OverflowMenuPopup,
                 placement: Placement.BottomRight,
@@ -3073,7 +2577,12 @@ export struct BookInfoPage {
                 autoCancel: true,
                 width: OVERFLOW_MENU_WIDTH,
                 onStateChange: (event: PopupStateChangeParam) => {
-                  this.overflowVisible = event.isVisible;
+                  // bindPopup 在弹层挂载/卸载的渲染期同步回调本函数；直接 vm.update 会在 build 期
+                  // 改写镜像 @State（19:19:09 hilog 实证「State variable has changed during render」）。
+                  // 值没变就跳过：打开时 onClick 已把 overflowVisible 置 true，挂载回调的 true 是重复。
+                  if (this.overflowVisible !== event.isVisible) {
+                    this.vm.update({ overflowVisible: event.isVisible });
+                  }
                 }
               })
           }
@@ -3129,12 +2638,12 @@ export struct BookInfoPage {
       if (this.readRecordPanelVisible) {
         Stack({ alignContent: Alignment.Center }) {
           Column().width('100%').height('100%').backgroundColor('#99000000')
-            .onClick(() => this.readRecordPanelVisible = false)
+            .onClick(() => this.vm.update({ readRecordPanelVisible: false }))
           Column() {
             Row() {
               Text(Strings.get('read_record')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium).fontColor('#ECEEF2').layoutWeight(1)
               Text('关闭').fontSize(LABEL_LARGE).fontColor('#C5C7D0').padding(8)
-                .onClick(() => this.readRecordPanelVisible = false)
+                .onClick(() => this.vm.update({ readRecordPanelVisible: false }))
             }.width('100%').padding({ bottom: 12 })
             Column() {
               Text(Strings.get('home_total_read_books')).fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextSecondary)
@@ -3178,7 +2687,7 @@ export struct BookInfoPage {
             Text(Strings.get('view_all')).fontSize(LABEL_LARGE).fontColor('#B9C6FF').textAlign(TextAlign.Center)
               .width('100%').padding({ top: 14, bottom: 4 })
               .onClick(() => {
-                this.readRecordPanelVisible = false;
+                this.vm.update({ readRecordPanelVisible: false });
                 this.onOpenReadRecords();
               })
           }.width('90%').height('72%').padding(18)
@@ -3215,25 +2724,28 @@ export struct BookInfoPage {
         backgroundColor: this.themeColorSurfaceTertiary,
         onDisappear: () => {
           if (this.deleteSheetVisible) {
-            this.deleteSheetVisible = false;
             // 每次打开都从未勾选起步（:339）。
-            this.deleteSourceChecked = false;
+            this.vm.update({ deleteSheetVisible: false, deleteSourceChecked: false });
+          } else {
+            this.vm.update({ deleteSheetVisible: false });
           }
-          this.conflictSheetVisible = false;
-          this.groupSheetVisible = false;
-          this.logSheetVisible = false;
-          this.logDetailText = '';
-          this.deleteShowCopiesList = false;
           // H2-1：面板关掉即收起换封面面板；在途搜索由 `ChangeCoverSheet`
           // 自己在 `aboutToDisappear` 里作废（它持有令牌）。
-          this.coverSheetVisible = false;
-          this.variableSheetVisible = false;
           // H2-6：面板收起时清空清单与压缩包路径，避免下次打开先闪上一次的文件。
-          this.webFileSheetVisible = false;
-          this.webFileCandidates = [];
-          this.webFileArchiveUri = '';
-          this.webFileSheetTitle = '';
-          this.webFileLoading = false;
+          this.vm.update({
+            conflictSheetVisible: false,
+            groupSheetVisible: false,
+            logSheetVisible: false,
+            logDetailText: '',
+            deleteShowCopiesList: false,
+            coverSheetVisible: false,
+            variableSheetVisible: false,
+            webFileSheetVisible: false,
+            webFileCandidates: [],
+            webFileArchiveUri: '',
+            webFileSheetTitle: '',
+            webFileLoading: false
+          });
         }
       })
   }
@@ -3263,7 +2775,7 @@ export struct BookInfoPage {
         .width('100%').constraintSize({ minHeight: 96, maxHeight: 200 })
         .fontSize(BODY_MEDIUM).fontColor(this.themeColorTextPrimary)
         .backgroundColor(this.themeColorSurfaceTertiary).borderRadius(8)
-        .onChange((value: string) => { this.variableDraft = value; })
+        .onChange((value: string) => { this.vm.update({ variableDraft: value }); })
       Text('变量说明').fontSize(LABEL_MEDIUM).fontWeight(FontWeight.Medium)
         .fontColor(this.themeColorTextSecondary).width('100%')
         .padding({ top: 16, bottom: 6 })
@@ -3274,7 +2786,6 @@ export struct BookInfoPage {
       }.width('100%').constraintSize({ maxHeight: 200 })
     }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 16 })
   }
-
 
   /**
    * H2-7：这本书是不是网页书。
@@ -3293,22 +2804,7 @@ export struct BookInfoPage {
    * 失败时清空清单并 toast「LoadWebFileError」。本地同样在面板里显示加载态。
    */
   private openWebFileSheet(openAfterImport: boolean): void {
-    this.webFileOpenAfterImport = openAfterImport;
-    this.webFileSheetTitle = Strings.get('download_and_import_file');
-    this.webFileCandidates = [];
-    this.webFileArchiveUri = '';
-    this.webFileSheetVisible = true;
-    this.webFileLoading = true;
-    WebFileCoordinator.loadFiles(this.book)
-      .then((files: BookInfoWebFile[]) => {
-        this.webFileCandidates = files;
-        this.webFileLoading = false;
-      })
-      .catch((error: Error) => {
-        this.webFileCandidates = [];
-        this.webFileLoading = false;
-        AppLog.put(`读取网页书文件清单失败：${error.message}`);
-      });
+    this.vm.openWebFileSheet(openAfterImport);
   }
 
   /**
@@ -3320,97 +2816,17 @@ export struct BookInfoPage {
    * 其余 → 弹「不支持」对话框。
    */
   private async selectWebFile(file: BookInfoWebFile): Promise<void> {
-    if (WebFileCoordinator.isSupportedFile(file.name)) {
-      this.isBusy = true;
-      try {
-        const downloaded = await this.downloadWebFile(file);
-        if (downloaded.length === 0) { return; }
-        await this.onImportWebFile(downloaded, this.webFileOpenAfterImport);
-        this.webFileSheetVisible = false;
-      } finally {
-        this.isBusy = false;
-      }
-      return;
-    }
-    if (WebFileCoordinator.isArchiveFile(file.name)) {
-      this.isBusy = true;
-      try {
-        const downloaded = await this.downloadWebFile(file);
-        if (downloaded.length === 0) { return; }
-        const context = this.getUIContext().getHostContext();
-        if (context === undefined) {
-          this.onUnavailableAction('无法访问本地存储');
-          return;
-        }
-        const entries = await ArchiveImporter.listBookEntries(context, downloaded);
-        if (entries.length === 0) {
-          // 包内没有书文件（例如整包是图片），交给整包导入链路。
-          await this.onImportWebArchiveEntries(downloaded, [], this.webFileOpenAfterImport);
-          this.webFileSheetVisible = false;
-          return;
-        }
-        if (entries.length === 1) {
-          await this.onImportWebArchiveEntries(downloaded, entries, this.webFileOpenAfterImport);
-          this.webFileSheetVisible = false;
-          return;
-        }
-        // 多条目：换成「导入选择书籍」面板（上游 `BookInfoSheet.ArchiveEntries`）。
-        this.webFileArchiveUri = downloaded;
-        this.webFileSheetTitle = Strings.get('import_select_book');
-        this.webFileCandidates = entries.map((name: string): BookInfoWebFile => {
-          return { url: downloaded, name: name };
-        });
-      } catch (error) {
-        this.onUnavailableAction(error instanceof Error ? `读取压缩包失败：${error.message}` : '读取压缩包失败');
-      } finally {
-        this.isBusy = false;
-      }
-      return;
-    }
-    // 既不是书文件也不是压缩包：上游弹 `UnsupportedWebFile`。
-    this.unsupportedFileName = file.name;
-    this.unsupportedFileUrl = file.url;
-    this.unsupportedOpenAfterImport = this.webFileOpenAfterImport;
-    this.unsupportedVisible = true;
+    await this.vm.selectWebFile(file);
   }
 
   /** 选完压缩包里的某一条：按条目导入（上游 `importArchiveBook(uri, name)`）。 */
   private async selectArchiveEntry(entryName: string): Promise<void> {
-    if (this.webFileArchiveUri.length === 0) { return; }
-    this.isBusy = true;
-    try {
-      await this.onImportWebArchiveEntries(this.webFileArchiveUri, [entryName], this.webFileOpenAfterImport);
-      this.webFileSheetVisible = false;
-    } finally {
-      this.isBusy = false;
-    }
+    await this.vm.selectArchiveEntry(entryName);
   }
 
   /** 把网页书文件下到 cacheDir，返回本地路径；失败返回空串并 toast。 */
   private async downloadWebFile(file: BookInfoWebFile): Promise<string> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      this.onUnavailableAction('下载失败：无法访问本地存储');
-      return '';
-    }
-    const target = `${context.cacheDir}/webfile/${WebFileCoordinator.safeFileName(file.name)}`;
-    try {
-      fileIo.mkdirSync(`${context.cacheDir}/webfile`, true);
-    } catch (error) {
-      // 目录已存在时 mkdirSync 抛错，忽略。
-    }
-    try {
-      // 走全局客户端（批10 Q-1）。
-      const response = await HttpClient.downloadToFile(file.url, target);
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        this.onUnavailableAction(`下载失败：HTTP ${response.statusCode}`);
-        return '';
-      }
-      return target;
-    } catch (error) {
-      this.onUnavailableAction(error instanceof Error ? `下载失败：${error.message}` : '下载失败');
-      return '';
-    }
+    return await this.vm.downloadWebFile(file);
   }
 
   /**
@@ -3420,22 +2836,7 @@ export struct BookInfoPage {
    * confirmText = open_fun)`，确认后 `importOrDownloadWebFile<Uri>` 再 `OpenFile(uri, "*&#47;*")`。
    */
   private async openUnsupportedFile(): Promise<void> {
-    const url = this.unsupportedFileUrl;
-    const name = this.unsupportedFileName;
-    this.unsupportedVisible = false;
-    if (url.length === 0) { return; }
-    this.isBusy = true;
-    try {
-      const downloaded = await this.downloadWebFile({ url: url, name: name });
-      if (downloaded.length === 0) { return; }
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      const opened = await WantLauncher.openFile(context, downloaded);
-      if (!opened) {
-        this.onUnavailableAction('没有可打开该文件的应用');
-      }
-    } finally {
-      this.isBusy = false;
-    }
+    await this.vm.openUnsupportedFile();
   }
 
   /**
@@ -3501,7 +2902,7 @@ export struct BookInfoPage {
   private UnsupportedDialog() {
     Stack({ alignContent: Alignment.Center }) {
       Column().width('100%').height('100%').backgroundColor('#99000000')
-        .onClick(() => this.unsupportedVisible = false)
+        .onClick(() => this.vm.update({ unsupportedVisible: false }))
       Column() {
         Text(Strings.get('draw')).fontSize(TITLE_LARGE).fontWeight(FontWeight.Medium)
           .fontColor(this.themeColorTextPrimary).width('100%')
@@ -3511,7 +2912,7 @@ export struct BookInfoPage {
         Row() {
           Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-            .onClick(() => this.unsupportedVisible = false)
+            .onClick(() => this.vm.update({ unsupportedVisible: false }))
           Text(Strings.get('open_fun')).fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
             .padding({ left: 12, right: 12, top: 8, bottom: 8 })
             .margin({ left: 8 })
