@@ -20,8 +20,10 @@ import { Strings } from '../../lib/Strings';
 
 @Component
 export struct SourceCheckRunSheet {
-  /** 显隐由调用方持有；关闭时回写 false。 */
-  @Link visible: boolean;
+  /** 显隐由调用方持有；关闭时通过 onDismiss 回写，避免绕过 ViewModel 的状态源。 */
+  @Prop visible: boolean = false;
+  /** 弹层关闭（下拉/系统返回）时通知调用方落状态。 */
+  onDismiss: () => void = () => {};
   /** 已选中的书源 URL 数量，仅用于标题下方的进度提示，不参与业务。 */
   @Prop sourceCount: number = 0;
   /** 打开校验配置（上游 startAction → onOpenSettings）。 */
@@ -136,7 +138,7 @@ export struct SourceCheckRunSheet {
         // 只画 DragHandle、无右上关闭按钮；bindSheet 的 showClose 默认 true 会多画一个 ×。
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => { this.visible = false; }
+        onDisappear: () => { this.onDismiss(); }
       })
   }
 }

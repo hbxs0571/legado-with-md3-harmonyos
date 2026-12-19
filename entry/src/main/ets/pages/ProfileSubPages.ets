@@ -5,11 +5,9 @@ import curves from '@ohos.curves';
 import { bundleManager } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
-import { SourceHttp } from '../bookSource/SourceHttp';
+
 import { AppLog } from '../lib/AppLog';
 import { ImportTextSource } from '../data/model/ImportTextSource';
-import { BookSourceImporter } from '../data/repository/BookSourceImporter';
-import { BookSourceImportKeep } from '../data/repository/BookSourceRepository';
 import { DictRule } from '../model/DictRule';
 import { AppGlyph, AppGlyphName } from '../components/AppGlyph';
 import { ReadRecordHeatmap } from '../components/ReadRecordHeatmap';
@@ -231,10 +229,7 @@ import { SourceCheckSheet, SourceCheckOptions } from '../components/booksource/S
 import { SourceCheckRunSheet } from '../components/booksource/SourceCheckRunSheet';
 // 列表页 FAB 对齐上游 AppFloatingActionButton（56vp 圆角方形纯图标 + tooltip），与编辑页/调试页共用。
 import { AppFab } from '../components/booksource/AppFab';
-import {
-  BookSourceCheckCoordinator, BookSourceCheckState, defaultCheckOptions
-} from '../bookSource/BookSourceCheckCoordinator';
-import { BookSourceCheckService } from '../background/BookSourceCheckService';
+import { defaultCheckOptions } from '../bookSource/BookSourceCheckCoordinator';
 import { UiSwitchControl } from '../components/UiSwitchControl';
 import { UiAction } from '../components/settings/UiAction';
 import { BODY_LARGE, BODY_LARGE_LINE_HEIGHT, BODY_MEDIUM, BODY_SMALL, HEADLINE_LARGE, HEADLINE_MEDIUM, HEADLINE_SMALL, LABEL_LARGE, LABEL_LARGE_EMPHASIZED, LABEL_MEDIUM, LABEL_MEDIUM_EMPHASIZED, LABEL_SMALL, LABEL_SMALL_EMPHASIZED, TITLE_LARGE, TITLE_MEDIUM, TITLE_SMALL, TITLE_SMALL_EMPHASIZED } from '../components/typography/TypographyTokens';
@@ -260,6 +255,19 @@ import {
 import { platformSupportedAbis } from '../platform/DeviceInfo';
 import { Strings } from '../lib/Strings';
 import { EffectScope } from '../lib/Effect';
+// 批5：书源管理页状态容器。权威状态与全部业务方法在 VM，页面只持镜像 @State + UI 渲染。
+import {
+  BookSourceManageViewModel,
+  BookSourceManageSnapshot,
+  BookSourceManageHost,
+  SourceRow,
+  SourceDataItem,
+  DomainHeaderItem,
+  BookSourceListItem,
+  isDomainHeader,
+  profileSourceKey,
+  SourceDataSource
+} from '../viewmodel/BookSourceViewModel';
 
 /** 卡片式菜单的统一宽度，与书架页、详情页同口径。 */
 const PROFILE_MENU_WIDTH: number = 260;
@@ -267,93 +275,6 @@ const PROFILE_MENU_WIDTH: number = 260;
 const ABOUT_GITHUB_URL: string = 'https://github.com/hbxs0571/legado-with-md3-harmonyos';
 /** 上游 `about_open_project_homepage`：项目主页与 GitHub 同址（上游两处也同址）。 */
 const ABOUT_PROJECT_URL: string = ABOUT_GITHUB_URL;
-
-/**
- * P4 书源行的派生数据：源本体 + 列表展示所需的三个派生字段。
- * 域名从 bookSourceUrl 解析，'#' 时按上游规则不显示。
- */
-class SourceRow {
-  source: BookSource;
-  domain: string;
-  hasLogin: boolean;
-  hasExplore: boolean;
-  exploreEnabled: boolean;
-  /**
-   * 校验结果文案。上游 BookSourceScreen.kt:653-684 的 supportingContent 里 group 与
-   * checkMessage 是两行并列显示，且 checkMessage 是 UI 派生量（BookSourceViewModel.kt:215-232
-   * 由 check.results[id].displayMessage() 现算，不是实体字段）——本地同口径，运行时派生。
-   */
-  checkMessage: string;
-
-  constructor(source: BookSource, domain: string, hasLogin: boolean,
-    hasExplore: boolean, exploreEnabled: boolean, checkMessage: string) {
-    this.source = source;
-    this.domain = domain;
-    this.hasLogin = hasLogin;
-    this.hasExplore = hasExplore;
-    this.exploreEnabled = exploreEnabled;
-    this.checkMessage = checkMessage;
-  }
-}
-
-/**
- * 列表项联合：按域名分组时，在每组第一条数据行前插一个标题项。
- * 上游 BookSourceScreen.kt:594-605 用 contentType="domain-header" 区分两种 item；
- * LazyForEach 的 keyGenerator 必须逐项唯一，标题项用 "domain:" 前缀避免与书源 URL 冲突。
- */
-interface DomainHeaderItem {
-  kind: string;
-  domain: string;
-}
-
-interface SourceDataItem {
-  kind: string;
-  row: SourceRow;
-}
-
-type BookSourceListItem = DomainHeaderItem | SourceDataItem;
-
-// ArkTS 不支持 is 类型谓词（arkts-no-is），只返回 boolean，取值处用 as 强转。
-function isDomainHeader(item: BookSourceListItem): boolean {
-  return (item as DomainHeaderItem).kind === 'domain';
-}
-
-/** 书源列表的惰性数据源（904 条用 LazyForEach，本仓 CatalogPage:38 先例）。 */
-class SourceDataSource implements IDataSource {
-  private items: BookSourceListItem[] = [];
-  private listeners: DataChangeListener[] = [];
-  totalCount(): number { return this.items.length; }
-  getData(index: number): BookSourceListItem { return this.items[index]; }
-  registerDataChangeListener(listener: DataChangeListener): void {
-    if (this.listeners.indexOf(listener) < 0) { this.listeners.push(listener); }
-  }
-  unregisterDataChangeListener(listener: DataChangeListener): void {
-    const position = this.listeners.indexOf(listener);
-    if (position >= 0) { this.listeners.splice(position, 1); }
-  }
-  setItems(items: BookSourceListItem[]): void {
-    this.items = items;
-    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded());
-  }
-}
-
-/**
- * LazyForEach 的 key 生成器：把「会影响这一行渲染的字段」全部拼进去。
- * 只拼 bookSourceUrl 时，同一 URL 的行内容变了（启用发现、分组、校验文案、启用开关）
- * key 不变，LazyForEach 复用旧组件不重建，界面上表现为「点了没反应」。
- */
-function ProfileSubPagesSourceKey(item: SourceDataItem): string {
-  const row = item.row;
-  return [
-    row.source.bookSourceUrl,
-    row.source.enabled ? '1' : '0',
-    row.source.bookSourceName,
-    row.source.bookSourceGroup ?? '',
-    row.hasExplore ? '1' : '0',
-    row.exploreEnabled ? '1' : '0',
-    row.checkMessage
-  ].join('|');
-}
 
 @Component
 export struct BookSourceManagePage {
@@ -386,9 +307,9 @@ export struct BookSourceManagePage {
   onBack: () => void = () => {};
   onUnavailableAction: (message: string) => void = (_message: string) => {};
   @Prop groups: string[] = [];
-  @State @Watch('onListInputChanged') selectedGroup: string = '';
+  @State selectedGroup: string = '';
   @State showSearch: boolean = false;
-  @State @Watch('onListInputChanged') searchQuery: string = '';
+  @State searchQuery: string = '';
   @State showGroupFilter: boolean = false;
   @State groupFilterQuery: string = '';
   /** 分组管理弹层（上游 GroupManageBottomSheet）。 */
@@ -399,13 +320,9 @@ export struct BookSourceManagePage {
   /** 非空表示该分组行处于行内重命名展开态（上游 GroupItem 的 expanded）。 */
   @State private groupManageEditing: string = '';
   @State private groupManageEditText: string = '';
-  @State @Watch('onListInputChanged') groupByDomain: boolean = false;
-  @State @Watch('onListInputChanged') sortMode: string = '手动排序';
-  @State @Watch('onListInputChanged') sortDescending: boolean = false;
-
-  private onListInputChanged(): void {
-    this.rebuildVisibleSources();
-  }
+  @State groupByDomain: boolean = false;
+  @State sortMode: string = '手动排序';
+  @State sortDescending: boolean = false;
   // P4：书源列表。allSources 是从仓储读出的全量，visibleSources 经搜索/筛选/排序后驱动列表。
   @State private allSources: BookSource[] = [];
   @State private visibleSourceRows: SourceRow[] = [];
@@ -466,10 +383,73 @@ export struct BookSourceManagePage {
   private pendingImportSkipped: number = 0;
   /** 本页的声明式副作用作用域（批11d）。 */
   private effects: EffectScope = new EffectScope();
+  /** 批5：业务权威容器。页面只持镜像 @State + UI 渲染，写操作全部委托 VM。 */
+  private bookSourceVM: BookSourceManageViewModel = new BookSourceManageViewModel();
+
+  /**
+   * VM → 页面镜像整份回填（E-060：UI 只读镜像字段，不用 getter）。
+   * listItems 同步进惰性数据源，驱动 LazyForEach 列表。
+   */
+  private applySnapshot(state: BookSourceManageSnapshot): void {
+    this.allSources = state.allSources;
+    this.visibleSourceRows = state.visibleSourceRows;
+    this.searchQuery = state.searchQuery;
+    this.selectedGroup = state.selectedGroup;
+    this.showSearch = state.showSearch;
+    this.showGroupFilter = state.showGroupFilter;
+    this.groupFilterQuery = state.groupFilterQuery;
+    this.groupManageVisible = state.groupManageVisible;
+    this.groupManageSelectionMode = state.groupManageSelectionMode;
+    this.groupManageSelected = state.groupManageSelected;
+    this.groupManageEditing = state.groupManageEditing;
+    this.groupManageEditText = state.groupManageEditText;
+    this.groupByDomain = state.groupByDomain;
+    this.sortMode = state.sortMode;
+    this.sortDescending = state.sortDescending;
+    this.selectionMode = state.selectionMode;
+    this.selectedUrls = state.selectedUrls;
+    this.batchPanelVisible = state.batchPanelVisible;
+    this.checkSheetVisible = state.checkSheetVisible;
+    this.checkRunSheetVisible = state.checkRunSheetVisible;
+    this.checkOptions = state.checkOptions;
+    this.checkTargetUrls = state.checkTargetUrls;
+    this.checkMessages = state.checkMessages;
+    this.menuRowUrl = state.menuRowUrl;
+    this.promptText = state.promptText;
+    this.promptAddGroup = state.promptAddGroup;
+    this.importVisible = state.importVisible;
+    this.importOnlineUrl = state.importOnlineUrl;
+    this.keepName = state.keepName;
+    this.keepGroup = state.keepGroup;
+    this.keepEnabled = state.keepEnabled;
+    this.pendingImportRules = state.pendingImportRules;
+    this.pendingImportSkipped = state.pendingImportSkipped;
+    this.sourceDataSource.setItems(state.listItems);
+  }
 
   aboutToAppear(): void {
-    this.reloadSources();
-    BookSourceCheckCoordinator.subscribe(this.onCheckStateChanged);
+    this.bookSourceVM.bindStateSink((state: BookSourceManageSnapshot): void => { this.applySnapshot(state); });
+    this.bookSourceVM.bindHost({
+      getContext: (): Context | undefined => this.getUIContext().getHostContext(),
+      onUnavailableAction: (message: string): void => this.onUnavailableAction(message),
+      onOpenSourceEdit: (url: string): void => this.onOpenSourceEdit(url),
+      onOpenSourceSearch: (name: string, url: string): void => this.onOpenSourceSearch(name, url),
+      onOpenSourceLogin: (url: string): void => this.onOpenSourceLogin(url),
+      onOpenSourceDebug: (url: string): void => this.onOpenSourceDebug(url),
+      onOpenGroupPrompt: (add: boolean): void => {
+        this.bookSourceVM.update({ promptText: '', promptAddGroup: add });
+        this.promptAction = (value: string, isAdd: boolean): void => {
+          this.bookSourceVM.setGroupForSelection(value, isAdd);
+        };
+        this.openPromptDialog();
+      },
+      onOpenOnlineImportDialog: (): void => {
+        this.bookSourceVM.update({ importOnlineUrl: '' });
+        this.openOnlineImportDialog();
+      },
+      onCloseOnlineImportDialog: (): void => this.closeOnlineImportDialog()
+    } as BookSourceManageHost);
+    this.bookSourceVM.attach();
   }
 
   /**
@@ -486,8 +466,8 @@ export struct BookSourceManagePage {
         return undefined;
       }
       this.onImportUrlConsumed();
-      this.importOnlineUrl = url;
-      void this.importFromOnlineUrl();
+      this.bookSourceVM.update({ importOnlineUrl: url });
+      void this.bookSourceVM.importFromOnlineUrl();
       return undefined;
     });
     this.effects.sync();
@@ -495,164 +475,12 @@ export struct BookSourceManagePage {
 
   aboutToDisappear(): void {
     this.effects.dispose();
-    BookSourceCheckCoordinator.unsubscribe(this.onCheckStateChanged);
+    this.bookSourceVM.dispose();
   }
 
-  /**
-   * 校验状态变化：把逐源 displayMessage 搬到 checkMessages，行上的 checkMessage 随之刷新。
-   * 上游 BookSourceViewModel.kt:215-232 也是从 check.results 现算再拼进 uiState。
-   */
-  private onCheckStateChanged: (state: BookSourceCheckState) => void = (state: BookSourceCheckState): void => {
-    this.checkMessages = BookSourceCheckCoordinator.messages();
-    this.rebuildVisibleSources();
-    // 全部跑完给一条汇总（上游 book_source_check_completed「校验完成，成功 %1$d，失败 %2$d」）。
-    if (!state.isRunning && state.total > 0 && state.completed >= state.total) {
-      let succeeded: number = 0;
-      let failed: number = 0;
-      state.results.forEach((result) => {
-        if (result.status === 'Succeeded') succeeded += 1;
-        else if (result.status === 'Failed') failed += 1;
-      });
-      this.onUnavailableAction('校验完成，成功 ' + succeeded + '，失败 ' + failed);
-    }
-  };
-
-  /**
-   * 开始校验：上游 BookSourceViewModel.kt:295-308 StartCheck。
-   * 运行中再点只提示「正在校验书源,请稍后」（source_already_checking），不重复投递。
-   */
+  /** 开始校验：逻辑在 VM（含运行中防重、长时任务 Service、写回后重读），页面只转调。 */
   private async runCheck(keyword: string): Promise<void> {
-    if (BookSourceCheckCoordinator.currentState().isRunning) {
-      this.onUnavailableAction('正在校验书源,请稍后');
-      return;
-    }
-    const targets: BookSource[] = [];
-    for (const source of this.allSources) {
-      if (this.checkTargetUrls.indexOf(source.bookSourceUrl) >= 0) targets.push(source);
-    }
-    if (targets.length === 0) return;
-    this.onUnavailableAction('开始校验 ' + targets.length + ' 个书源');
-    // 校验结束后要把失效分组 / 错误注释 / respondTime 写回库，Repository 需要 Context。
-    const context = this.getUIContext().getHostContext();
-    if (context !== undefined) {
-      // 上游 `BookSourceViewModel.kt:295-308` 投的是 `BookSourceCheckService.start(context, ids, keyword)`，
-      // 由前台 Service 持 PARTIAL_WAKE_LOCK 跑校验；本地对应 `background/BookSourceCheckService.ets`
-      // （长时任务 + 通知），直接调协调器会跳过长时任务申请，锁屏后被挂起。
-      await BookSourceCheckService.start(context, this.checkTargetUrls, keyword, this.checkOptions);
-    } else {
-      await BookSourceCheckCoordinator.check(this.checkTargetUrls, keyword, this.checkOptions, context);
-    }
-    // 写回发生在 check() 内部收尾，这里再读一次库，让分组筛选与行上副标题立刻反映新标记。
-    await this.reloadSources();
-  }
-
-  /** 从仓储读全量书源，重建可见列表。 */
-  private async reloadSources(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    await appContainer().bookSource.load(context);
-    this.allSources = appContainer().bookSource.getAll();
-    this.rebuildVisibleSources();
-  }
-
-  /** 把仓储改动（启停/排序/批量）整表写回并刷新可见列表。 */
-  private async commitSources(next: BookSource[]): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      this.allSources = await appContainer().bookSource.save(context, next);
-      this.rebuildVisibleSources();
-    } catch (error) {
-      this.onUnavailableAction('书源保存失败：' + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-
-  /** 域名：从 bookSourceUrl 取 host，'#' 与无协议头的不显示。 */
-  private static domainOf(source: BookSource): string {
-    const url = source.bookSourceUrl;
-    if (url.length === 0 || url === '#') { return ''; }
-    // ArkTS 无全局 URL 类，按字符串取协议后的 host（到第一个 / 或 ? 为止）。
-    const scheme = url.indexOf('://');
-    if (scheme < 0) { return ''; }
-    const rest = url.substring(scheme + 3);
-    const end = rest.search(/[/?#]/);
-    return end < 0 ? rest : rest.substring(0, end);
-  }
-
-  /** 由全量 + 搜索词 + 分组筛选 + 排序，算出可见行。 */
-  private rebuildVisibleSources(): void {
-    const query = this.searchQuery.trim().toLowerCase();
-    let list = this.allSources.filter((source: BookSource) => {
-      if (query.length > 0 &&
-        !source.bookSourceName.toLowerCase().includes(query) &&
-        !source.bookSourceUrl.toLowerCase().includes(query)) { return false; }
-      const group = source.bookSourceGroup ?? '';
-      const selected = this.selectedGroup;
-      if (selected.length === 0 || selected === '全部') { return true; }
-      if (selected === '启用') { return source.enabled; }
-      if (selected === '禁用') { return !source.enabled; }
-      if (selected === '未分组') { return group.length === 0; }
-      if (selected === '需要登录') {
-        return (source.loginUrl ?? '').length > 0;
-      }
-      if (selected === '发现已启用') {
-        return source.enabledExplore;
-      }
-      if (selected === '发现未启用') {
-        return (source.exploreUrl ?? '').length > 0 && !source.enabledExplore;
-      }
-      return group === selected;
-    });
-    // 排序逐档照上游 BookSourceViewModel.kt:736-743 的 sortFor：
-    // Name→bookSourceName、Url→bookSourceUrl、Weight→weight、Update→lastUpdateTime **降序**、
-    // Respond→respondTime、Enable→enabled 降序再按名称、Default→customOrder；
-    // 最后统一按 ascending 正/反序（本地 sortDescending 即 !ascending）。
-    const desc = this.sortDescending ? -1 : 1;
-    list = [...list].sort((a: BookSource, b: BookSource) => {
-      let cmp = 0;
-      if (this.sortMode === '名称排序') { cmp = a.bookSourceName.localeCompare(b.bookSourceName); }
-      else if (this.sortMode === 'URL 排序') { cmp = a.bookSourceUrl.localeCompare(b.bookSourceUrl); }
-      else if (this.sortMode === '按启用状态排序') {
-        // 上游 compareByDescending { enabled }.thenBy { bookSourceName }
-        cmp = Number(b.enabled) - Number(a.enabled);
-        if (cmp === 0) { cmp = a.bookSourceName.localeCompare(b.bookSourceName); }
-      } else if (this.sortMode === '按更新时间排序') {
-        // 上游 compareByDescending { lastUpdateTime }
-        cmp = b.lastUpdateTime - a.lastUpdateTime;
-      } else if (this.sortMode === '按响应时间排序') {
-        cmp = a.respondTime - b.respondTime;
-      } else if (this.sortMode === '权重排序') {
-        // 上游 BookSourceSort.Weight -> compareBy { it.weight }，不是 customOrder。
-        cmp = a.weight - b.weight;
-      } else { cmp = a.customOrder - b.customOrder; } // 手动排序 Default -> customOrder
-      return cmp === 0 ? 0 : cmp * desc;
-    });
-    // 按域名分组：以 host 为主键再排一次（每行仍显示自己的域名列）。
-    if (this.groupByDomain) {
-      list = [...list].sort((a: BookSource, b: BookSource) =>
-        BookSourceManagePage.domainOf(a).localeCompare(BookSourceManagePage.domainOf(b)));
-    }
-    const rows: SourceRow[] = [];
-    const items: BookSourceListItem[] = [];
-    let lastDomain: string | undefined = undefined;
-    for (const source of list) {
-      const domain = BookSourceManagePage.domainOf(source);
-      const loginUrl = source.loginUrl ?? '';
-      const exploreUrl = source.exploreUrl ?? '';
-      // 上游 BookSource.kt:54 `var enabledExplore: Boolean = true`，实体列默认就是 true。
-      const enabledExplore = source.enabledExplore;
-      const checkMessage = this.checkMessages.get(source.bookSourceUrl) ?? '';
-      const row = new SourceRow(source, domain, loginUrl.length > 0, exploreUrl.length > 0, enabledExplore, checkMessage);
-      rows.push(row);
-      // 上游 BookSourceScreen.kt:594：分组开启且本行域名与上一行不同，先插一个域名标题项。
-      if (this.groupByDomain && domain !== lastDomain) {
-        items.push({ kind: 'domain', domain: domain } as DomainHeaderItem);
-        lastDomain = domain;
-      }
-      items.push({ kind: 'source', row: row } as SourceDataItem);
-    }
-    this.visibleSourceRows = rows;
-    this.sourceDataSource.setItems(items);
+    await this.bookSourceVM.runCheck(keyword);
   }
 
   // ---------- P4 条目与批量操作 ----------
@@ -672,229 +500,56 @@ export struct BookSourceManagePage {
     }
   }
 
-  /**
-   * 复制一条书源（ArkTS 禁对象展开，显式逐字段拷贝）。
-   * 批1 结构对齐后 book_sources 是上游 33 列，逐字段复制必须写全，
-   * 漏一个字段会在保存时被写成列默认值，等于静默丢数据。
-   */
-  private static cloneSource(item: BookSource): BookSource {
-    return {
-      bookSourceUrl: item.bookSourceUrl,
-      bookSourceName: item.bookSourceName,
-      bookSourceGroup: item.bookSourceGroup,
-      bookSourceType: item.bookSourceType,
-      bookUrlPattern: item.bookUrlPattern,
-      customOrder: item.customOrder,
-      enabled: item.enabled,
-      enabledExplore: item.enabledExplore,
-      jsLib: item.jsLib,
-      enabledCookieJar: item.enabledCookieJar,
-      concurrentRate: item.concurrentRate,
-      header: item.header,
-      loginUrl: item.loginUrl,
-      loginUi: item.loginUi,
-      loginCheckJs: item.loginCheckJs,
-      coverDecodeJs: item.coverDecodeJs,
-      bookSourceComment: item.bookSourceComment,
-      variableComment: item.variableComment,
-      lastUpdateTime: item.lastUpdateTime,
-      respondTime: item.respondTime,
-      weight: item.weight,
-      exploreUrl: item.exploreUrl,
-      exploreScreen: item.exploreScreen,
-      ruleExplore: item.ruleExplore,
-      searchUrl: item.searchUrl,
-      ruleSearch: item.ruleSearch,
-      ruleBookInfo: item.ruleBookInfo,
-      ruleToc: item.ruleToc,
-      ruleContent: item.ruleContent,
-      ruleReview: item.ruleReview,
-      eventListener: item.eventListener,
-      customButton: item.customButton,
-      homepageModules: item.homepageModules
-    };
-  }
-
-  /** 切换单条启停，整表写回。 */
+  /** 切换单条启停（业务在 VM）。 */
   private async toggleSource(source: BookSource, enabled: boolean): Promise<void> {
-    const next = this.allSources.map((item: BookSource) => {
-      if (item.bookSourceUrl !== source.bookSourceUrl) { return item; }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.enabled = enabled;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.toggleSource(source, enabled);
   }
 
-  /** 置顶/置底：把 urls 里的行移到列表首尾，并按新顺序重排 customOrder。 */
+  /** 置顶/置底（业务在 VM）。 */
   private async moveToEdge(urls: string[], toTop: boolean): Promise<void> {
-    const moving = this.allSources.filter((item: BookSource) => urls.includes(item.bookSourceUrl));
-    const rest = this.allSources.filter((item: BookSource) => !urls.includes(item.bookSourceUrl));
-    const reordered: BookSource[] = [];
-    if (toTop) {
-      moving.forEach((item: BookSource) => reordered.push(item));
-      rest.forEach((item: BookSource) => reordered.push(item));
-    } else {
-      rest.forEach((item: BookSource) => reordered.push(item));
-      moving.forEach((item: BookSource) => reordered.push(item));
-    }
-    const next = reordered.map((item: BookSource, index: number) => {
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.customOrder = index + 1;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.moveToEdge(urls, toTop);
   }
 
-  /** 拖拽重排：from/to 是 visibleSourceRows 的下标，把该行对应源移到目标位置。 */
+  /** 拖拽重排（业务在 VM）。 */
   private async onSourceMove(from: number, to: number): Promise<void> {
-    const fromRow = this.visibleSourceRows[from];
-    const toRow = this.visibleSourceRows[to];
-    if (fromRow === undefined || toRow === undefined || from === to) { return; }
-    const reordered = this.allSources.slice();
-    const fromIndex = reordered.findIndex((item: BookSource) => item.bookSourceUrl === fromRow.source.bookSourceUrl);
-    const toIndex = reordered.findIndex((item: BookSource) => item.bookSourceUrl === toRow.source.bookSourceUrl);
-    if (fromIndex < 0 || toIndex < 0) { return; }
-    const moved = reordered.splice(fromIndex, 1)[0];
-    if (moved === undefined) { return; }
-    reordered.splice(toIndex, 0, moved);
-    const base = reordered.reduce((min: number, item: BookSource) => Math.min(min, item.customOrder), 0);
-    const next = reordered.map((item: BookSource, index: number) => {
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.customOrder = base + index;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.onSourceMove(from, to);
   }
 
-  /** 置顶/置底/开关/发现/分组的批量实现。 */
   private async setEnabledForSelection(enabled: boolean): Promise<void> {
-    const next = this.allSources.map((item: BookSource) => {
-      if (!this.selectedUrls.has(item.bookSourceUrl)) { return item; }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.enabled = enabled;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.setEnabledForSelection(enabled);
   }
 
   private async setExploreForSelection(enabled: boolean): Promise<void> {
-    const next = this.allSources.map((item: BookSource) => {
-      if (!this.selectedUrls.has(item.bookSourceUrl)) { return item; }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.enabledExplore = enabled;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.setExploreForSelection(enabled);
   }
 
   private async setGroupForSelection(group: string, add: boolean): Promise<void> {
-    const next = this.allSources.map((item: BookSource) => {
-      if (!this.selectedUrls.has(item.bookSourceUrl)) { return item; }
-      const groups = (item.bookSourceGroup ?? '').split(',').map((g: string) => g.trim()).filter((g: string) => g.length > 0);
-      let result: string[];
-      if (add) {
-        result = groups.includes(group) ? groups.slice() : groups.concat([group]);
-      } else {
-        result = groups.filter((g: string) => g !== group);
-      }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.bookSourceGroup = result.join(',');
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.setGroupForSelection(group, add);
   }
 
-  /**
-   * 重命名分组：对齐上游 BookSourceViewModel.kt:388-396 updateGroup ——
-   * 逐条把 bookSourceGroup 拆成集合，删掉旧名、非空则加新名，再用 "," 拼回。
-   */
+  /** 重命名分组（业务在 VM，对齐上游 updateGroup）。 */
   private async renameGroup(oldName: string, newName: string): Promise<void> {
-    const target = newName.trim();
-    if (target.length === 0) {
-      this.onUnavailableAction('分组名称不能为空');
-      return;
-    }
-    if (target === oldName) { return; }
-    const next = this.allSources.map((item: BookSource) => {
-      const groups = (item.bookSourceGroup ?? '')
-        .split(/[,;，；]/).map((part: string) => part.trim()).filter((part: string) => part.length > 0);
-      if (!groups.includes(oldName)) { return item; }
-      const result = groups.filter((group: string) => group !== oldName);
-      if (!result.includes(target)) { result.push(target); }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.bookSourceGroup = result.join(',');
-      return copy;
-    });
-    await this.commitSources(next);
-    this.pruneGroupManageSelection();
+    await this.bookSourceVM.renameGroup(oldName, newName);
   }
 
-  /**
-   * 分组集合变化后收缩选择集：上游 GroupManageBottomSheet.kt:74-81 在 groups 变化时做
-   * `selectedGroups.intersect(groups.toSet())`，收缩后为空就退出选择态。改完分组名或删掉
-   * 分组后，原先选中的名字可能已经不存在，不收缩会让「删除所选 (N)」计数与实际不符。
-   */
-  private pruneGroupManageSelection(): void {
-    if (this.groupManageSelected.size === 0) { return; }
-    const alive = new Set<string>(this.allGroupNames());
-    const next = new Set<string>();
-    this.groupManageSelected.forEach((name: string) => {
-      if (alive.has(name)) { next.add(name); }
-    });
-    this.groupManageSelected = next;
-    if (next.size === 0) { this.groupManageSelectionMode = false; }
-  }
-
-  /**
-   * 删除若干分组：对齐上游 BookSourceViewModel.kt:398-413 deleteGroups ——
-   * 一次把多个分组名从每条书源的分组集合里全部移除后写回。
-   */
+  /** 删除若干分组（业务在 VM，对齐上游 deleteGroups）。 */
   private async deleteGroups(names: string[]): Promise<void> {
-    if (names.length === 0) { return; }
-    const toRemove = new Set<string>(names);
-    const next = this.allSources.map((item: BookSource) => {
-      const groups = (item.bookSourceGroup ?? '')
-        .split(/[,;，；]/).map((part: string) => part.trim()).filter((part: string) => part.length > 0);
-      if (groups.every((group: string) => !toRemove.has(group))) { return item; }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.bookSourceGroup = groups.filter((group: string) => !toRemove.has(group)).join(',');
-      return copy;
-    });
-    await this.commitSources(next);
-    this.pruneGroupManageSelection();
+    await this.bookSourceVM.deleteGroups(names);
   }
 
-  /** 改某条的发现开关。 */
+  /** 改某条的发现开关（业务在 VM）。 */
   private async toggleExplore(source: BookSource): Promise<void> {
-    const next = this.allSources.map((item: BookSource) => {
-      if (item.bookSourceUrl !== source.bookSourceUrl) { return item; }
-      const copy = BookSourceManagePage.cloneSource(item);
-      copy.enabledExplore = !source.enabledExplore;
-      return copy;
-    });
-    await this.commitSources(next);
+    await this.bookSourceVM.toggleExplore(source);
   }
 
-  /** 删除一条（确认后）。 */
+  /** 删除一条（确认后，业务在 VM）。 */
   private async deleteSource(source: BookSource): Promise<void> {
-    const next = this.allSources.filter((item: BookSource) => item.bookSourceUrl !== source.bookSourceUrl);
-    await this.commitSources(next);
+    await this.bookSourceVM.deleteSource(source);
   }
 
   /** 选中首尾之间的区间。 */
   private selectInterval(): void {
-    const urls = this.visibleSourceRows.map((row: SourceRow) => row.source.bookSourceUrl);
-    const selectedIndices: number[] = [];
-    urls.forEach((url: string, index: number) => {
-      if (this.selectedUrls.has(url)) { selectedIndices.push(index); }
-    });
-    if (selectedIndices.length === 0) { return; }
-    const first = Math.min(...selectedIndices);
-    const last = Math.max(...selectedIndices);
-    const next = new Set<string>(this.selectedUrls);
-    for (let i = first; i <= last; i++) { next.add(urls[i]); }
-    this.selectedUrls = next;
+    this.bookSourceVM.selectInterval();
   }
 
   /**
@@ -902,11 +557,7 @@ export struct BookSourceManagePage {
    * 范围与「全选当前筛选结果」一致——只选用户眼前列表里的书源，不含被筛选掉的行。
    */
   private selectAllSources(): void {
-    const next = new Set<string>(this.selectedUrls);
-    this.visibleSourceRows.forEach((row: SourceRow) => next.add(row.source.bookSourceUrl));
-    this.selectedUrls = next;
-    // 选择态由选中集合是否为空决定（上游 inSelectionMode = selectedIds.isNotEmpty()）。
-    this.selectionMode = next.size > 0;
+    this.bookSourceVM.selectAllSources();
   }
 
   /**
@@ -914,13 +565,7 @@ export struct BookSourceManagePage {
    * 在当前筛选结果内取差集，与列表范围保持一致。
    */
   private invertSelectionSources(): void {
-    const next = new Set<string>();
-    this.visibleSourceRows.forEach((row: SourceRow) => {
-      const url = row.source.bookSourceUrl;
-      if (!this.selectedUrls.has(url)) { next.add(url); }
-    });
-    this.selectedUrls = next;
-    this.selectionMode = next.size > 0;
+    this.bookSourceVM.invertSelectionSources();
   }
 
   /**
@@ -949,194 +594,57 @@ export struct BookSourceManagePage {
 
   /** 删除所有选中书源，完成后退出多选。 */
   private async deleteSelection(): Promise<void> {
-    const next = this.allSources.filter((item: BookSource) => !this.selectedUrls.has(item.bookSourceUrl));
-    await this.commitSources(next);
-    this.exitSelectionMode();
+    await this.bookSourceVM.deleteSelection();
   }
 
   /** 批量导出为 JSON 文件。 */
   private async exportSelection(): Promise<void> {
-    const selected = this.allSources.filter((item: BookSource) => this.selectedUrls.has(item.bookSourceUrl));
-    if (selected.length === 0) { this.onUnavailableAction('请先选择要导出的书源'); return; }
-    const text = appContainer().bookSource.exportRules(selected);
-    try {
-      const context = this.getUIContext().getHostContext();
-      if (context === undefined) { return; }
-      const file = fileIo.openSync(`${context.filesDir}/book_sources_export.json`,
-        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      try { fileIo.writeSync(file.fd, text); } finally { fileIo.closeSync(file); }
-      this.onUnavailableAction(`已导出 ${selected.length} 条书源到应用文件目录`);
-    } catch (error) {
-      this.onUnavailableAction('导出失败：' + (error instanceof Error ? error.message : String(error)));
-    }
+    await this.bookSourceVM.exportSelection();
   }
 
   /** P6 本地导入：DocumentViewPicker 选 json/txt → 解析 → 导入选项对话框。 */
   private async importFromLocalFile(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    try {
-      const options = new picker.DocumentSelectOptions();
-      options.maxSelectNumber = 10;
-      options.fileSuffixFilters = ['书源 JSON|.json', '文本文件|.txt'];
-      const uris = await new picker.DocumentViewPicker(context).select(options);
-      if (uris.length === 0) { return; }
-      const texts: string[] = [];
-      for (let i = 0; i < uris.length; i++) {
-        // picker 返回 file uri，readTextSync 只认沙箱路径，先 copyFileSync 到 filesDir 再读。
-        const tempPath = `${context.filesDir}/booksource-import-${Date.now()}-${i}.json`;
-        try {
-          const f = fileIo.openSync(uris[i], fileIo.OpenMode.READ_ONLY);
-          try { fileIo.copyFileSync(f.fd, tempPath); } finally { fileIo.closeSync(f); }
-          texts.push(fileIo.readTextSync(tempPath));
-        } catch (_) { /* 单个文件读失败跳过，其余继续 */ }
-        finally { if (fileIo.accessSync(tempPath)) { fileIo.unlinkSync(tempPath); } }
-      }
-      if (texts.length === 0) {
-        this.onUnavailableAction('读取文件失败，未导入数据');
-        return;
-      }
-      this.acceptImportText(texts.join('\n'));
-    } catch (error) {
-      this.onUnavailableAction('本地导入失败：' + (error instanceof Error ? error.message : String(error)));
-    }
+    await this.bookSourceVM.importFromLocalFile();
   }
 
   /** P6 网络导入：用 P2 的 HttpClient 拉文本 → 解析 → 导入选项对话框。 */
   private async importFromOnlineUrl(): Promise<void> {
-    const url = this.importOnlineUrl.trim();
-    if (url.length === 0) {
-      this.onUnavailableAction('请输入书源订阅地址');
-      return;
-    }
-    this.closeOnlineImportDialog();
-    this.onUnavailableAction('正在从网络拉取书源…');
-    try {
-      const resp = await SourceHttp.getClient().execute({
-        url: url, method: 'GET', headers: {}, useCookieJar: false
-      });
-      if (!resp.success || resp.statusCode < 200 || resp.statusCode >= 300) {
-        this.onUnavailableAction(`网络导入失败：HTTP ${resp.statusCode} ${resp.error ?? ''}`);
-        return;
-      }
-      this.acceptImportText(resp.body);
-    } catch (error) {
-      this.onUnavailableAction('网络导入失败：' + (error instanceof Error ? error.message : String(error)));
-    }
+    await this.bookSourceVM.importFromOnlineUrl();
   }
 
   /** P6 二维码导入：本机 SDK 无 ScanKit 声明（探针证据见任务计划），明确告知不可适配。 */
   private importFromQrcode(): void {
-    this.onUnavailableAction('二维码导入：当前设备 SDK 未提供 @kit.ScanKit/startScanForResult 能力，暂无法适配，请用本地导入或在线导入');
+    this.bookSourceVM.importFromQrcode();
   }
 
   /** 解析导入文本；有条目则打开保留项对话框，否则如实反馈。 */
   private acceptImportText(text: string): void {
-    const parsed = BookSourceImporter.parse(text);
-    if (parsed.rules.length === 0) {
-      this.onUnavailableAction(`未解析到有效书源（跳过 ${parsed.skipped} 条），请检查文件格式`);
-      return;
-    }
-    this.pendingImportRules = parsed.rules;
-    this.pendingImportSkipped = parsed.skipped;
-    this.keepName = false;
-    this.keepGroup = false;
-    this.keepEnabled = false;
-    this.importVisible = true;
+    this.bookSourceVM.acceptImportText(text);
   }
 
   /** 用户确认保留项后真正落库。 */
   private async commitImport(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { this.importVisible = false; return; }
-    const keep: BookSourceImportKeep = {
-      keepName: this.keepName, keepGroup: this.keepGroup, keepEnabled: this.keepEnabled
-    };
-    try {
-      const outcome = await appContainer().bookSource.importRules(context, this.pendingImportRules, keep);
-      this.onUnavailableAction(`导入完成：新增 ${outcome.added}、更新 ${outcome.updated}、跳过 ${outcome.skipped + this.pendingImportSkipped}`);
-      await this.reloadSources();
-    } catch (error) {
-      this.onUnavailableAction('导入失败：' + (error instanceof Error ? error.message : String(error)));
-    }
-    this.importVisible = false;
+    await this.bookSourceVM.commitImport();
   }
 
   /** 导出全部书源到用户选择的文件（区别于选中导出的 exportSelection）。 */
   private async exportAllSources(): Promise<void> {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) { return; }
-    const all = appContainer().bookSource.getAll();
-    if (all.length === 0) { this.onUnavailableAction('没有可导出的书源'); return; }
-    const text = appContainer().bookSource.exportRules(all);
-    try {
-      const options = new picker.DocumentSaveOptions();
-      options.newFileNames = ['bookSource.json'];
-      const uris = await new picker.DocumentViewPicker(context).save(options);
-      if (uris.length === 0) { return; }
-      // 照 TxtTocRuleRepository:528-546：直接 writeSync 传字符串，勿先 encodeInto（模拟器会写出 0 字节）。
-      const f = fileIo.openSync(uris[0], fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-      try { fileIo.writeSync(f.fd, text); } finally { fileIo.closeSync(f); }
-      this.onUnavailableAction(`已导出 ${all.length} 条书源`);
-    } catch (error) {
-      this.onUnavailableAction('导出失败：' + (error instanceof Error ? error.message : String(error)));
-    }
+    await this.bookSourceVM.exportAllSources();
   }
 
   /** 条目菜单动作分发。 */
   private onSourceRowAction(key: string, row: SourceRow): void {
-    const source = row.source;
-    if (key === 'top' || key === 'bottom') {
-      this.moveToEdge([source.bookSourceUrl], key === 'top');
-    } else if (key === 'login') {
-      this.onOpenSourceLogin(source.bookSourceUrl);
-    } else if (key === 'search') {
-      this.onOpenSourceSearch(source.bookSourceName, source.bookSourceUrl);
-    } else if (key === 'edit') {
-      this.onOpenSourceEdit(source.bookSourceUrl);
-    } else if (key === 'debug') {
-      this.onOpenSourceDebug(source.bookSourceUrl);
-    } else if (key === 'delete') {
-      this.deleteSource(source);
-    } else if (key === 'explore') {
-      this.toggleExplore(source);
-    }
-    this.menuRowUrl = '';
+    this.bookSourceVM.onSourceRowAction(key, row);
   }
 
   /** 批量动作完成后收起面板并退出多选，避免面板残留在已关闭多选的列表上。 */
   private exitSelectionMode(): void {
-    this.batchPanelVisible = false;
-    this.selectionMode = false;
-    this.selectedUrls = new Set<string>();
+    this.bookSourceVM.exitSelectionMode();
   }
 
   /** 多选面板动作分发。面板与多选状态由这里统一收口，onClick 只做分发。 */
   private onBatchAction(key: string): void {
-    if (key === 'enable') { this.setEnabledForSelection(true); this.exitSelectionMode(); }
-    else if (key === 'disable') { this.setEnabledForSelection(false); this.exitSelectionMode(); }
-    else if (key === 'explore_on') { this.setExploreForSelection(true); this.exitSelectionMode(); }
-    else if (key === 'explore_off') { this.setExploreForSelection(false); this.exitSelectionMode(); }
-    else if (key === 'group_add' || key === 'group_remove') {
-      // 上游是一个「自定义源分组」对话框，带「添加分组」开关（initialAdd）。
-      // 两个入口分别预置开关初值：添加=true、移除=false，用户仍可在对话框里切换。
-      this.promptText = '';
-      this.promptAddGroup = key === 'group_add';
-      this.promptAction = (value: string, add: boolean) => { this.setGroupForSelection(value, add); };
-      this.batchPanelVisible = false;
-      this.openPromptDialog();
-    } else if (key === 'top') { this.moveToEdge(Array.from(this.selectedUrls), true); this.exitSelectionMode(); }
-    else if (key === 'bottom') { this.moveToEdge(Array.from(this.selectedUrls), false); this.exitSelectionMode(); }
-    else if (key === 'interval') { this.selectInterval(); this.batchPanelVisible = false; }
-    else if (key === 'check') {
-      // 上游 BookSourceScreen.kt:513-518：先记下选中书源，再打开「运行」弹层
-      // （CheckSheet.Run），并清空多选。配置弹层只从运行弹层的设置按钮进。
-      this.batchPanelVisible = false;
-      this.checkTargetUrls = Array.from(this.selectedUrls);
-      this.exitSelectionMode();
-      this.checkRunSheetVisible = true;
-    }
-    else if (key === 'export') { this.exportSelection(); this.exitSelectionMode(); }
+    this.bookSourceVM.onBatchAction(key);
   }
 
   @Builder
@@ -1177,41 +685,7 @@ export struct BookSourceManagePage {
   }
 
   private onSrcMoreSelect(key: string): void {
-    // 分隔线项不可点（UiMenuPanel 里也只画线），这里兜底忽略。
-    if (key === 'divider') {
-      return;
-    } else if (key === 'groups') {
-      // 上游 BookSourceScreen.kt:529-531：分组管理打开 GroupManageBottomSheet。
-      this.groupManageSelected = new Set<string>();
-      this.groupManageSelectionMode = false;
-      this.groupManageEditing = '';
-      this.groupManageVisible = true;
-    } else if (key === 'import_local') {
-      this.importFromLocalFile();
-    } else if (key === 'import_qrcode') {
-      this.importFromQrcode();
-    } else if (key === 'import_online') {
-      this.importOnlineUrl = '';
-      this.openOnlineImportDialog();
-    } else if (key === 'group_by_domain') {
-      this.groupByDomain = !this.groupByDomain;
-    } else if (key === 'sort_manual') {
-      this.sortMode = '手动排序';
-    } else if (key === 'sort_weight') {
-      this.sortMode = '权重排序';
-    } else if (key === 'sort_name') {
-      this.sortMode = Strings.get('sort_by_name');
-    } else if (key === 'sort_url') {
-      this.sortMode = 'URL 排序';
-    } else if (key === 'sort_update') {
-      this.sortMode = '按更新时间排序';
-    } else if (key === 'sort_response') {
-      this.sortMode = '按响应时间排序';
-    } else if (key === 'sort_enabled') {
-      this.sortMode = '按启用状态排序';
-    } else if (key === 'descending') {
-      this.sortDescending = !this.sortDescending;
-    }
+    this.bookSourceVM.onSrcMoreSelect(key);
   }
 
   // ---------- P4 UI Builders ----------
@@ -1247,8 +721,7 @@ export struct BookSourceManagePage {
           }.width(56).height(40)
             .accessibilityText(Strings.get('cancel'))
             .onClick(() => {
-              this.groupManageSelectionMode = false;
-              this.groupManageSelected = new Set<string>();
+              this.bookSourceVM.update({ groupManageSelectionMode: false, groupManageSelected: new Set<string>() });
             })
         } else {
           Blank().width(56)
@@ -1265,15 +738,17 @@ export struct BookSourceManagePage {
             .accessibilityText(this.groupManageSelected.size === this.allGroupNames().length && this.allGroupNames().length > 0 ? Strings.get('deselect_all') : Strings.get('select_all'))
             .onClick(() => {
               const all = this.allGroupNames();
-              this.groupManageSelected = this.groupManageSelected.size === all.length
-                ? new Set<string>() : new Set<string>(all);
+              this.bookSourceVM.update({
+                groupManageSelected: this.groupManageSelected.size === all.length
+                  ? new Set<string>() : new Set<string>(all)
+              });
             })
         } else if (this.allGroupNames().length > 0) {
           Stack({ alignContent: Alignment.Center }) {
             AppGlyph({ name: 'list', glyphSize: 20, tint: this.themeColorAccent })
           }.width(56).height(40)
             .accessibilityText(Strings.get('selection_mode'))
-            .onClick(() => { this.groupManageSelectionMode = true; })
+            .onClick(() => { this.bookSourceVM.update({ groupManageSelectionMode: true }); })
         } else {
           Blank().width(56)
         }
@@ -1302,11 +777,9 @@ export struct BookSourceManagePage {
                     .accessibilityText(Strings.get('edit'))
                     .onClick(() => {
                       if (this.groupManageEditing === group) {
-                        this.groupManageEditing = '';
-                        this.groupManageEditText = '';
+                        this.bookSourceVM.update({ groupManageEditing: '', groupManageEditText: '' });
                       } else {
-                        this.groupManageEditing = group;
-                        this.groupManageEditText = group;
+                        this.bookSourceVM.update({ groupManageEditing: group, groupManageEditText: group });
                       }
                     })
                   AppGlyph({ name: 'delete', glyphSize: 18, tint: this.themeColorTextSecondary })
@@ -1322,7 +795,7 @@ export struct BookSourceManagePage {
                   .height(48).width('100%').margin({ top: 8 })
                   .backgroundColor(this.themeColorSurfacePrimary).borderRadius(4)
                   .padding({ left: 12, right: 12 })
-                  .onChange((value: string) => { this.groupManageEditText = value; })
+                  .onChange((value: string) => { this.bookSourceVM.update({ groupManageEditText: value }); })
                 Row() {
                   Blank().layoutWeight(1)
                   Row() {
@@ -1331,8 +804,7 @@ export struct BookSourceManagePage {
                   }.padding({ left: 8, right: 8, top: 6, bottom: 6 })
                     .onClick(async () => {
                       await this.renameGroup(group, this.groupManageEditText);
-                      this.groupManageEditing = '';
-                      this.groupManageEditText = '';
+                      this.bookSourceVM.update({ groupManageEditing: '', groupManageEditText: '' });
                     })
                 }.width('100%').margin({ top: 4 })
               }
@@ -1347,12 +819,13 @@ export struct BookSourceManagePage {
                 if (!this.groupManageSelectionMode) { return; }
                 const next = new Set<string>(this.groupManageSelected);
                 if (next.has(group)) { next.delete(group); } else { next.add(group); }
-                this.groupManageSelected = next;
+                this.bookSourceVM.update({ groupManageSelected: next });
               })
               .gesture(LongPressGesture().onAction(() => {
                 if (!this.groupManageSelectionMode) {
-                  this.groupManageSelectionMode = true;
-                  this.groupManageSelected = new Set<string>([group]);
+                  this.bookSourceVM.update({
+                    groupManageSelectionMode: true, groupManageSelected: new Set<string>([group])
+                  });
                 }
               }))
           }, (group: string) => group)
@@ -1367,8 +840,10 @@ export struct BookSourceManagePage {
                 .border({ width: 1, color: this.themeColorOutlineVariant }).borderRadius(20)
                 .onClick(() => {
                   const all = this.allGroupNames();
-                  this.groupManageSelected = this.groupManageSelected.size === all.length
-                    ? new Set<string>() : new Set<string>(all);
+                  this.bookSourceVM.update({
+                    groupManageSelected: this.groupManageSelected.size === all.length
+                      ? new Set<string>() : new Set<string>(all)
+                  });
                 })
               Row() {
                 AppGlyph({ name: 'delete', glyphSize: 18, tint: this.groupManageSelected.size > 0 ? this.themeColorOnSecondaryContainer : this.themeColorTextTertiary })
@@ -1400,7 +875,7 @@ export struct BookSourceManagePage {
         value: '确认',
         action: async () => {
           await this.deleteGroups([group]);
-          this.groupManageEditing = '';
+          this.bookSourceVM.update({ groupManageEditing: '' });
         }
       },
       secondaryButton: {
@@ -1423,8 +898,9 @@ export struct BookSourceManagePage {
         value: '确认',
         action: async () => {
           await this.deleteGroups(names);
-          this.groupManageSelected = new Set<string>();
-          this.groupManageSelectionMode = false;
+          this.bookSourceVM.update({
+            groupManageSelected: new Set<string>(), groupManageSelectionMode: false
+          });
         }
       },
       secondaryButton: {
@@ -1500,9 +976,8 @@ export struct BookSourceManagePage {
             const next = new Set<string>(this.selectedUrls);
             if (next.has(row.source.bookSourceUrl)) { next.delete(row.source.bookSourceUrl); }
             else { next.add(row.source.bookSourceUrl); }
-            this.selectedUrls = next;
             // 上游 inSelectionMode = selectedIds.isNotEmpty()：取消最后一个选中项即退出选择态。
-            this.selectionMode = next.size > 0;
+            this.bookSourceVM.update({ selectedUrls: next, selectionMode: next.size > 0 });
           })
       }
       Column() {
@@ -1554,7 +1029,7 @@ export struct BookSourceManagePage {
           .accessibilityText(Strings.get('edit'))
           .onClick(() => this.onSourceRowAction('edit', row))
         AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextTertiary })
-          .onClick(() => { this.menuRowUrl = row.source.bookSourceUrl; })
+          .onClick(() => { this.bookSourceVM.update({ menuRowUrl: row.source.bookSourceUrl }); })
           .accessibilityText(Strings.get('menu'))
           .bindPopup(this.menuRowUrl === row.source.bookSourceUrl, {
             builder: () => { this.SourceRowMenu(row); },
@@ -1564,7 +1039,7 @@ export struct BookSourceManagePage {
             autoCancel: true,
             width: PROFILE_MENU_WIDTH,
             onStateChange: (event: PopupStateChangeParam) => {
-              if (!event.isVisible) { this.menuRowUrl = ''; }
+              if (!event.isVisible) { this.bookSourceVM.update({ menuRowUrl: '' }); }
             }
           })
       }.padding({ right: 8 })
@@ -1587,8 +1062,7 @@ export struct BookSourceManagePage {
         const next = new Set<string>(this.selectedUrls);
         if (next.has(row.source.bookSourceUrl)) { next.delete(row.source.bookSourceUrl); }
         else { next.add(row.source.bookSourceUrl); }
-        this.selectedUrls = next;
-        this.selectionMode = next.size > 0;
+        this.bookSourceVM.update({ selectedUrls: next, selectionMode: next.size > 0 });
       })
   }
 
@@ -1604,7 +1078,7 @@ export struct BookSourceManagePage {
       items: this.sourceRowMenuItems(row),
       panelWidth: PROFILE_MENU_WIDTH,
       onSelect: (key: string) => {
-        this.menuRowUrl = '';
+        this.bookSourceVM.update({ menuRowUrl: '' });
         this.onSourceRowAction(key, row);
       }
     })
@@ -1644,7 +1118,7 @@ export struct BookSourceManagePage {
       items: this.batchMenuItems(),
       panelWidth: PROFILE_MENU_WIDTH,
       onSelect: (key: string) => {
-        this.batchPanelVisible = false;
+        this.bookSourceVM.update({ batchPanelVisible: false });
         this.onBatchAction(key);
       }
     }).width('100%')
@@ -1696,7 +1170,7 @@ export struct BookSourceManagePage {
             .fontSize(TITLE_MEDIUM).fontColor(this.themeColorTextPrimary)
             .backgroundColor(Color.Transparent)
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-            .onChange((value: string) => this.promptText = value)
+            .onChange((value: string) => this.bookSourceVM.update({ promptText: value }))
         }
         .width('100%')
         .border({ width: 1, color: this.themeColorOutlineVariant })
@@ -1707,7 +1181,7 @@ export struct BookSourceManagePage {
           UiSwitchControl({
             checked: this.promptAddGroup,
             scaleValue: 0.8,
-            onChange: (checked: boolean) => { this.promptAddGroup = checked; }
+            onChange: (checked: boolean) => { this.bookSourceVM.update({ promptAddGroup: checked }); }
           })
         }.width('100%').height(48)
       }
@@ -1741,7 +1215,7 @@ export struct BookSourceManagePage {
               this.promptAction(value, this.promptAddGroup);
             }
             this.closePromptDialog();
-            this.selectionMode = false;
+            this.bookSourceVM.update({ selectionMode: false });
           })
       }.width('100%').margin({ top: 24 })
     }
@@ -1788,13 +1262,13 @@ export struct BookSourceManagePage {
       Text(`解析到 ${this.pendingImportRules.length} 条书源，选择保留项后导入。`)
         .fontSize(LABEL_MEDIUM).fontColor(this.themeColorTextTertiary).margin({ top: 10 })
       Column() {
-        this.ImportToggleRow(Strings.get('keep_original_name'), this.keepName, (v: boolean) => { this.keepName = v; })
-        this.ImportToggleRow(Strings.get('keep_group'), this.keepGroup, (v: boolean) => { this.keepGroup = v; })
-        this.ImportToggleRow(Strings.get('keep_enable'), this.keepEnabled, (v: boolean) => { this.keepEnabled = v; })
+        this.ImportToggleRow(Strings.get('keep_original_name'), this.keepName, (v: boolean) => { this.bookSourceVM.update({ keepName: v }); })
+        this.ImportToggleRow(Strings.get('keep_group'), this.keepGroup, (v: boolean) => { this.bookSourceVM.update({ keepGroup: v }); })
+        this.ImportToggleRow(Strings.get('keep_enable'), this.keepEnabled, (v: boolean) => { this.bookSourceVM.update({ keepEnabled: v }); })
       }.width('100%').margin({ top: 12 })
       Row() {
         Text('取消').fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary).layoutWeight(1)
-          .onClick(() => this.importVisible = false)
+          .onClick(() => this.bookSourceVM.update({ importVisible: false }))
         Text('导入').fontSize(LABEL_LARGE).fontColor(this.themeColorAccent).layoutWeight(1)
           .onClick(() => this.commitImport())
       }.width('100%').margin({ top: 18 })
@@ -1835,7 +1309,7 @@ export struct BookSourceManagePage {
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
             .height(120)
             .maxLength(4000)
-            .onChange((value: string) => { this.importOnlineUrl = value; })
+            .onChange((value: string) => { this.bookSourceVM.update({ importOnlineUrl: value }); })
         }
         .width('100%')
         .border({ width: 1, color: this.themeColorOutlineVariant })
@@ -1944,7 +1418,7 @@ export struct BookSourceManagePage {
         TextInput({ placeholder: Strings.get('search_placeholder'), text: this.groupFilterQuery })
           .fontSize(LABEL_LARGE).fontColor(this.themeColorTextPrimary).placeholderColor(this.themeColorTextTertiary)
           .backgroundColor(Color.Transparent).layoutWeight(1)
-          .onChange((value: string) => this.groupFilterQuery = value)
+          .onChange((value: string) => this.bookSourceVM.update({ groupFilterQuery: value }, true))
       }.margin({ bottom: 8 }).padding({ left: 14, right: 14, top: 8, bottom: 8 })
         .backgroundColor(this.themeColorSurfaceElevated).borderRadius(22)
       Scroll() {
@@ -1998,8 +1472,10 @@ export struct BookSourceManagePage {
       .accessibilitySelected(this.selectedGroup === option)
       .accessibilityText(option)
       .onClick(() => {
-        this.selectedGroup = option === '全部' ? '' : option;
-        this.showGroupFilter = false;
+        this.bookSourceVM.update({
+          selectedGroup: option === '全部' ? '' : option,
+          showGroupFilter: false
+        }, true);
       })
   }
 
@@ -2009,33 +1485,17 @@ export struct BookSourceManagePage {
    * 最后按中文排序。上游是 DAO 的 flow 里聚合，本地数据层没有分组表，故在页面里算。
    */
   private allGroupNames(): string[] {
-    const set = new Set<string>();
-    this.allSources.forEach((source: BookSource) => {
-      (source.bookSourceGroup ?? '')
-        .split(/[,;，；]/)
-        .map((part: string) => part.trim())
-        .filter((part: string) => part.length > 0)
-        .forEach((part: string) => set.add(part));
-    });
-    const list: string[] = [];
-    set.forEach((name: string) => list.push(name));
-    return list.sort((a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN'));
+    return this.bookSourceVM.allGroupNames();
   }
 
   /** 上游 :923-931 defaultOptions 的七项固定筛选。 */
   private defaultFilterOptions(): string[] {
-    const all: string[] = ['全部', '启用', '禁用', Strings.get('need_login'), '未分组', '发现已启用', '发现未启用'];
-    const query = this.groupFilterQuery.trim().toLowerCase();
-    if (query.length === 0) { return all; }
-    return all.filter((option: string) => option.toLowerCase().includes(query));
+    return this.bookSourceVM.defaultFilterOptions();
   }
 
   /** 上游 :932-934 otherOptions = 书源自带的各分组。 */
   private otherFilterOptions(): string[] {
-    const groups = this.allGroupNames();
-    const query = this.groupFilterQuery.trim().toLowerCase();
-    if (query.length === 0) { return groups; }
-    return groups.filter((group: string) => group.toLowerCase().includes(query));
+    return this.bookSourceVM.otherFilterOptions();
   }
 
   build() {
@@ -2072,13 +1532,16 @@ export struct BookSourceManagePage {
             AppGlyph({ name: 'search', glyphSize: 19, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
             .accessibilityText(Strings.get('search'))
-            .onClick(() => { this.showSearch = !this.showSearch; if (!this.showSearch) { this.searchQuery = ''; } })
+            .onClick(() => {
+              const showSearch = !this.showSearch;
+              this.bookSourceVM.update({ showSearch, searchQuery: showSearch ? this.searchQuery : '' });
+            })
           Stack({ alignContent: Alignment.Center }) {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
             AppGlyph({ name: 'profileFilterAlt', glyphSize: 19, tint: this.themeColorTextSecondary })
           }.width(40).height(40)
             .accessibilityText(Strings.get('menu_action_group'))
-            .onClick(() => { this.groupFilterQuery = ''; this.showGroupFilter = true; })
+            .onClick(() => { this.bookSourceVM.update({ groupFilterQuery: '', showGroupFilter: true }); })
           Stack({ alignContent: Alignment.Center }) {
             Row().width(36).height(36).backgroundColor(this.themeAppBackground.length > 0 ? Color.Transparent : (this.themePureBlack ? '#0A0A0A' : this.themeColorSurfaceTertiary)).borderRadius(18)
             AppGlyph({ name: 'more', glyphSize: 18, tint: this.themeColorTextSecondary })
@@ -2111,7 +1574,7 @@ export struct BookSourceManagePage {
             .id('my_book_source_search')
             // 上游 SearchBar.kt:74-84 默认 autoFocus=true：展开即请求焦点并弹键盘。
             .onAppear(() => focusControl.requestFocus('my_book_source_search'))
-            .onChange((value: string) => this.searchQuery = value)
+            .onChange((value: string) => this.bookSourceVM.update({ searchQuery: value }, true))
         }.width('100%').constraintSize({ minHeight: 48 })
           .margin({ left: 16, right: 16, bottom: 4 })
           .backgroundColor(this.themePureBlack ? '#1A1B1F' : this.themeColorSurfaceSecondary).borderRadius(32)
@@ -2141,7 +1604,7 @@ export struct BookSourceManagePage {
             ? ('domain:' + (item as DomainHeaderItem).domain)
             // key 里必须带上会影响行渲染的字段：LazyForEach 只在 key 变化时重建条目，
             // 只用 URL 时「启用/禁用发现」「分组」「校验文案」改了都不会重绘（实测点了没反应）。
-            : ProfileSubPagesSourceKey(item as SourceDataItem))
+            : profileSourceKey(item as SourceDataItem))
           // onMove 挂在 ForEach/LazyForEach 上，仅手动排序非分组时可拖。
           .onMove(this.canReorder() ? (from: number, to: number) => this.onSourceMove(from, to) : undefined)
         }.layoutWeight(1).width('100%')
@@ -2199,7 +1662,7 @@ export struct BookSourceManagePage {
               AppGlyph({ name: 'more', glyphSize: 20, tint: this.themeColorTextPrimary })
             }.width(48).height(48).borderRadius(24)
               .accessibilityText(Strings.get('more_menu'))
-              .onClick(() => { this.batchPanelVisible = true; })
+              .onClick(() => { this.bookSourceVM.update({ batchPanelVisible: true }); })
               .bindPopup(this.batchPanelVisible, {
                 builder: this.BatchPanel,
                 placement: Placement.Top,
@@ -2207,7 +1670,7 @@ export struct BookSourceManagePage {
                 enableArrow: false,
                 autoCancel: true,
                 width: PROFILE_MENU_WIDTH,
-                onStateChange: (event: PopupStateChangeParam) => { this.batchPanelVisible = event.isVisible; }
+                onStateChange: (event: PopupStateChangeParam) => { this.bookSourceVM.update({ batchPanelVisible: event.isVisible }); }
               })
           }.padding({ left: 8, right: 8, top: 8, bottom: 8 })
             .backgroundColor(this.themeColorSurfaceElevated).borderRadius(28)
@@ -2222,23 +1685,23 @@ export struct BookSourceManagePage {
       // 校验配置弹层：自带 bindSheet；确认后把草稿写回 checkOptions，并回到「运行」弹层
       // （上游 :379-382 onConfirm → UpdateCheckOptions + checkSheet = CheckSheet.Run）。
       SourceCheckSheet({
-        visible: $checkSheetVisible,
+        visible: this.checkSheetVisible,
         options: this.checkOptions,
+        onDismiss: () => { this.bookSourceVM.update({ checkSheetVisible: false }); },
         onConfirm: (options: SourceCheckOptions) => {
-          this.checkOptions = options;
-          this.checkRunSheetVisible = true;
+          this.bookSourceVM.update({ checkOptions: options, checkSheetVisible: false, checkRunSheetVisible: true });
         }
       })
       // 校验「运行」弹层：上游 CheckBookSourceSheet（关键字 + 设置/确认）。
       SourceCheckRunSheet({
-        visible: $checkRunSheetVisible,
+        visible: this.checkRunSheetVisible,
         sourceCount: this.checkTargetUrls.length,
+        onDismiss: () => { this.bookSourceVM.update({ checkRunSheetVisible: false }); },
         onOpenSettings: () => {
-          this.checkRunSheetVisible = false;
-          this.checkSheetVisible = true;
+          this.bookSourceVM.update({ checkRunSheetVisible: false, checkSheetVisible: true });
         },
         onConfirm: (keyword: string) => {
-          this.checkRunSheetVisible = false;
+          this.bookSourceVM.update({ checkRunSheetVisible: false });
           this.runCheck(keyword);
         }
       })
@@ -2262,17 +1725,18 @@ export struct BookSourceManagePage {
           // 拦下 PRESS_BACK（common.d.ts:12287 明确「Touching the Back button」）自行处理。
           onWillDismiss: (action: DismissSheetAction) => {
             if (this.groupManageVisible && this.groupManageSelectionMode) {
-              this.groupManageSelectionMode = false;
-              this.groupManageSelected = new Set<string>();
+              this.bookSourceVM.update({
+                groupManageSelectionMode: false, groupManageSelected: new Set<string>()
+              });
               return;
             }
             action.dismiss();
           },
           onDisappear: () => {
-            this.showGroupFilter = false;
-            this.batchPanelVisible = false;
-            this.importVisible = false;
-            this.groupManageVisible = false;
+            this.bookSourceVM.update({
+              showGroupFilter: false, batchPanelVisible: false,
+              importVisible: false, groupManageVisible: false
+            });
           }
         })
   }

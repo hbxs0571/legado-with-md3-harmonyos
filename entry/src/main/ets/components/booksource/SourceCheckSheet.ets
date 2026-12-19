@@ -16,8 +16,10 @@ export type SourceCheckOptions = BookSourceCheckOptions;
 
 @Component
 export struct SourceCheckSheet {
-  /** 显隐由调用方持有；弹层关闭时在 onDisappear 里回写 false。 */
-  @Link visible: boolean;
+  /** 显隐由调用方持有；弹层关闭时通过 onDismiss 回写，避免绕过 ViewModel 的状态源。 */
+  @Prop visible: boolean = false;
+  /** 弹层关闭（取消/确认/下拉/系统返回）时通知调用方落状态。 */
+  onDismiss: () => void = () => {};
   /**
    * 进入时的草稿值（上游 checkOptionsDraft）。调用方每次打开都会传入当前草稿，
    * 使「设置 → 运行 → 再设置」能保留上一轮的选择。
@@ -144,7 +146,7 @@ export struct SourceCheckSheet {
           .fontSize(LABEL_LARGE).fontColor(this.themeColorTextTertiary)
           .layoutWeight(1).textAlign(TextAlign.Center)
           .padding({ top: SPACE_12, bottom: SPACE_12 })
-          .onClick(() => { this.visible = false; })
+          .onClick(() => { this.onDismiss(); })
         Text('确认')
           .fontSize(LABEL_LARGE).fontColor(this.themeColorAccent)
           .layoutWeight(1).textAlign(TextAlign.Center)
@@ -158,7 +160,7 @@ export struct SourceCheckSheet {
               checkCategory: this.checkCategory,
               checkContent: this.checkContent
             });
-            this.visible = false;
+            this.onDismiss();
           })
       }.width('100%').margin({ top: SPACE_12 })
     }
@@ -176,7 +178,7 @@ export struct SourceCheckSheet {
         // 上游 AppModalBottomSheet.kt:145-153 的 M3 分支只画 DragHandle，没有右上关闭按钮。
         showClose: false,
         backgroundColor: this.themeColorSurfaceTertiary,
-        onDisappear: () => { this.visible = false; }
+        onDisappear: () => { this.onDismiss(); }
       })
   }
 }
