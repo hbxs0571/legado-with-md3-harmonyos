@@ -37,6 +37,46 @@ const FAVORITES_MENU_WIDTH: number = 260;
 /** 列表底部留白，对齐上游 `adaptiveContentPadding(bottom = ... + 120.dp)`。 */
 const FAVORITES_LIST_BOTTOM: number = 120;
 
+/**
+ * 收藏列表惰性数据源。
+ *
+ * 上游 RssFavoritesScreen.kt:208-216 用 LazyColumn + items(state.items)，屏幕外的收藏
+ * 不组合。本地原来用 ForEach 全量构建，收藏一多进页就要给每条建节点。这里照
+ * CatalogPage 的 CatalogChapterDataSource 范式实现 IDataSource：整批 setItems 时通知
+ * onDataReloaded，让 LazyForEach 只重建进入视口的项。
+ */
+class RssStarDataSource implements IDataSource {
+  private items: RssStar[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): RssStar {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const position = this.listeners.indexOf(listener);
+    if (position >= 0) {
+      this.listeners.splice(position, 1);
+    }
+  }
+
+  /** 整批换数据：状态回推时一次性替换，不逐项 diff。 */
+  setItems(items: RssStar[]): void {
+    this.items = items;
+    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded());
+  }
+}
+
 @Component
 export struct RssFavoritesPage {
   @StorageProp('themeColorTextPrimary') themeColorTextPrimary: string = '#1B1C22';
@@ -80,6 +120,7 @@ export struct RssFavoritesPage {
 
   private model: RssFavoritesViewModel | undefined = undefined;
   private listScroller: Scroller = new Scroller();
+  private starDataSource: RssStarDataSource = new RssStarDataSource();
 
   aboutToAppear(): void {
     this.bindModel();
@@ -102,6 +143,7 @@ export struct RssFavoritesPage {
     this.model = model;
     model.bindStateSink((state: RssFavoritesUiState): void => {
       this.uiState = new RssFavoritesUiStateModel(state);
+      this.starDataSource.setItems(state.items);
     });
     model.bindEffectSink((effect: RssFavoritesEffect): void => {
       this.onFavoritesEffect(effect);
@@ -386,7 +428,7 @@ export struct RssFavoritesPage {
             this.emptyState()
           } else {
             List({ space: 8, scroller: this.listScroller }) {
-              ForEach(this.uiState.items, (star: RssStar) => {
+              LazyForEach(this.starDataSource, (star: RssStar) => {
                 ListItem() {
                   this.favoriteRow(star)
                 }
