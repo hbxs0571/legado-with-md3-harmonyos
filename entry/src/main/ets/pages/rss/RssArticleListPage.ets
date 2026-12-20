@@ -82,6 +82,47 @@ const ARTICLE_LARGE_MIN_HEIGHT: number = 160;
 /** 瀑布流封面最小高度；上游 `heightIn(min = 80.dp)`。 */
 const ARTICLE_WATERFALL_MIN_HEIGHT: number = 80;
 
+/**
+ * 文章列表惰性数据源。
+ *
+ * 上游 RssArticlesCompose.kt 用 LazyVerticalGrid / LazyVerticalStaggeredGrid / LazyColumn，
+ * 屏幕外的文章不组合。本地原来三布局都用 ForEach 全量构建，文章一多（预加载会累积
+ * 数百上千条）进页就要给每条建节点，滑动卡顿。这里照 CatalogPage 的
+ * CatalogChapterDataSource 范式实现 IDataSource：整批 setItems 时通知 onDataReloaded，
+ * 让 LazyForEach 只重建进入视口的项。对齐上游 DAO Flow 推整批列表的形态。
+ */
+class ArticleDataSource implements IDataSource {
+  private items: RssArticle[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.items.length;
+  }
+
+  getData(index: number): RssArticle {
+    return this.items[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const position = this.listeners.indexOf(listener);
+    if (position >= 0) {
+      this.listeners.splice(position, 1);
+    }
+  }
+
+  /** 整批换数据：本地从数据库回读后一次性替换，不逐项 diff。 */
+  setItems(items: RssArticle[]): void {
+    this.items = items;
+    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded());
+  }
+}
+
 /** 四种文章布局；上游 `enum RssArticleLayout`。 */
 const LAYOUT_LIST: number = 0;
 const LAYOUT_LARGE_CARD: number = 1;
@@ -128,6 +169,8 @@ export struct RssArticleListPage {
   @State private sortState: RssSortUiStateModel = new RssSortUiStateModel(emptyRssSortUiState());
   @State private selectedSort: number = 0;
   @State private articles: RssArticle[] = [];
+  /** 文章列表惰性数据源，与 articles 同步，供三布局的 LazyForEach 共用。 */
+  private articleDataSource: ArticleDataSource = new ArticleDataSource();
   /** 加载状态由容器持有（上游 `viewModel.loadState`）；这里只是镜像。 */
   @State private loadState: RssArticlesLoadStateModel = new RssArticlesLoadStateModel();
   @State private headerFraction: number = 0;
@@ -349,7 +392,7 @@ export struct RssArticleListPage {
   private refresh(): void {
     const sort = this.currentSort();
     if (sort === undefined) {
-      this.articles = [];
+      this.setArticles([]);
       return;
     }
     const model = this.model;
@@ -384,7 +427,7 @@ export struct RssArticleListPage {
     }
     appContainer().rssArticle.listByOriginSort(context, this.sourceUrl, this.sortTitleOf(sort))
       .then((rows: RssArticle[]) => {
-        this.articles = rows;
+        this.setArticles(rows);
       })
       .catch((error: Error) => {
         AppLog.put('RSS 文章读取失败', error);
@@ -401,8 +444,14 @@ export struct RssArticleListPage {
       return;
     }
     this.selectedSort = index;
-    this.articles = [];
+    this.setArticles([]);
     this.refresh();
+  }
+
+  /** 统一更新文章列表：@State 镜像与惰性数据源必须同步，否则三布局读到旧数据。 */
+  private setArticles(rows: RssArticle[]): void {
+    this.articles = rows;
+    this.articleDataSource.setItems(rows);
   }
 
   private updateHeader(): void {
@@ -782,7 +831,7 @@ export struct RssArticleListPage {
       this.menuItem('清空', () => {
         this.showMenu = false;
         // 上游 `onClearArticles`：`viewModel.clearArticles()` + 页面清列表。
-        this.articles = [];
+        this.setArticles([]);
         this.sortModel?.onIntent(rssSortIntentClearArticles());
       })
       this.menuItem('重定向策略', () => {
@@ -1031,7 +1080,7 @@ export struct RssArticleListPage {
         } else if (this.layoutMode() === LAYOUT_GRID_CARD) {
           // 网格：两列，用 Grid 承载（上游 LazyVerticalGrid(Fixed(2))）。
           Grid() {
-            ForEach(this.articles, (article: RssArticle) => {
+            LazyForEach(this.articleDataSource, (article: RssArticle) => {
               GridItem() { this.gridCardItem(article) }
             }, (article: RssArticle) => `${article.origin}\u0000${article.link}`)
             GridItem() { this.listFooter() }
@@ -1052,7 +1101,7 @@ export struct RssArticleListPage {
         } else if (this.layoutMode() === LAYOUT_WATERFALL) {
           // 瀑布流：两列错位（上游 LazyVerticalStaggeredGrid(Fixed(2))）。
           WaterFlow() {
-            ForEach(this.articles, (article: RssArticle) => {
+            LazyForEach(this.articleDataSource, (article: RssArticle) => {
               FlowItem() { this.waterfallItem(article) }
             }, (article: RssArticle) => `${article.origin}\u0000${article.link}`)
           }
@@ -1070,7 +1119,7 @@ export struct RssArticleListPage {
           })
         } else {
           List({ space: ARTICLE_LIST_SPACED, scroller: this.scroller }) {
-            ForEach(this.articles, (article: RssArticle) => {
+            LazyForEach(this.articleDataSource, (article: RssArticle) => {
               ListItem() {
                 if (this.layoutMode() === LAYOUT_LARGE_CARD) {
                   this.largeCardItem(article)
