@@ -16943,7 +16943,24 @@ private canWriteInto(dir: string): boolean {
           onOpenRules: () => this.route = AppRoute.SUBSCRIPTION_RULES,
           onOpenFavorites: () => this.route = AppRoute.SUBSCRIPTION_FAVORITES,
           onOpenSourceManage: () => this.route = AppRoute.SUBSCRIPTION_SOURCE_MANAGE,
-          onOpenArticles: (sourceUrl: string) => this.openRssArticles(sourceUrl)
+          // 上游 `RssEffect.OpenSort` → `MainRouteRssSort`（两可空参数本地用空串表示 null）。
+          onOpenSort: (sourceUrl: string, sortUrl: string, key: string) =>
+            this.openRssArticles(sourceUrl, sortUrl, key),
+          // 上游 `RssEffect.OpenRead` → `MainRouteRssRead`。
+          onOpenRead: (title: string, origin: string, link: string, openUrl: string, startPage: boolean) =>
+            this.openRssRead(title, origin, link, openUrl, startPage),
+          // 上游 `RssEffect.OpenExternalUrl` → `context.openUrl`，本地走 WantLauncher（同关于页）。
+          onOpenExternalUrl: (url: string) => {
+            const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+            WantLauncher.openUrl(context, url).then((opened: boolean): void => {
+              if (!opened) { this.showUnavailableAction(Strings.get('can_not_open')); }
+            });
+          },
+          // 上游 `RssEffect.OpenSourceEdit` → `MainRouteRssSourceEdit`。
+          onOpenSourceEdit: (sourceUrl: string) => this.openRssSourceEdit(sourceUrl),
+          // 上游 `RssEffect.Login` → `MainRouteSourceLogin(RssSource, sourceUrl, sourceUrl)`。
+          onOpenLogin: (sourceUrl: string) =>
+            this.openSourceLogin(sourceUrl, SourceLoginType.RssSource, sourceUrl)
         })
         ProfilePage({
           onOpenDetail: (destination: ProfileRoute) => this.openProfileDetail(destination),

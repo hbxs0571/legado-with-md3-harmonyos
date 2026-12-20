@@ -308,6 +308,32 @@ export class RssSourceRepository {
     await this.saveOrder(context, all);
   }
 
+  /**
+   * 启用源列表；对齐上游 `RssRepository.getEnabledSources(searchKey, group)`：
+   * searchKey 非空优先走关键词检索，其次 group 非空走分组，否则全量启用源。
+   */
+  async getEnabledSources(context: Context, searchKey: string = '', group: string = ''): Promise<RssSource[]> {
+    if (searchKey.length > 0) {
+      return await RssSourceDao.flowEnabledByKey(context, searchKey);
+    }
+    if (group.length > 0) {
+      return await RssSourceDao.flowEnabledByGroup(context, group);
+    }
+    return await RssSourceDao.flowEnabled(context);
+  }
+
+  /** 启用源的分组名；对齐上游 `RssRepository.getEnabledGroups()` → `dao.flowEnabledGroups()`。 */
+  async getEnabledGroups(context: Context): Promise<string[]> {
+    return await RssSourceDao.flowEnabledGroups(context);
+  }
+
+  /** 停用单个源；对齐上游 `RssRepository.disableSource(source)` → `dao.update(source.copy(enabled = false))`。 */
+  async disableSource(context: Context, source: RssSource): Promise<void> {
+    const row = this.copyRule(source);
+    row.enabled = false;
+    await this.updateSources(context, [row]);
+  }
+
   /** 批量启停；对齐上游 `RssRepository.setEnabled(ids, enabled)`。 */
   async setEnabled(context: Context, ids: Set<string>, enabled: boolean): Promise<void> {
     if (ids.size === 0) {
